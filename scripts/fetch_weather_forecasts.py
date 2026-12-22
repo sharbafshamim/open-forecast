@@ -121,17 +121,20 @@ def main() -> None:
         report_coverage(args.model)
         return
 
+    # --start/--end are days on the local UTC-05:00 clock; in GMT that range ends
+    # 5 h into the next day, so one extra GMT day is requested and trimmed below
+    gmt_end = pd.Timestamp(args.end) + pd.Timedelta(days=1)
     columns = {}
     for zone, (lat, lon) in ZONE_STATIONS.items():
         parts = []
-        for month_start in pd.date_range(pd.Timestamp(args.start).replace(day=1), args.end, freq="MS"):
-            month_end = min(month_start + pd.offsets.MonthEnd(0), pd.Timestamp(args.end))   # one request per month
+        for month_start in pd.date_range(pd.Timestamp(args.start).replace(day=1), gmt_end, freq="MS"):
+            month_end = min(month_start + pd.offsets.MonthEnd(0), gmt_end)   # one request per month
             start = max(month_start, pd.Timestamp(args.start))
             parts.append(fetch(lat, lon, str(start.date()), str(month_end.date()), args.lead, args.model))
             time.sleep(1.0)
         frame = pd.concat(parts)
         frame = frame[~frame.index.duplicated()]
-        full = pd.date_range(pd.Timestamp(args.start), pd.Timestamp(args.end) + pd.Timedelta(hours=23), freq="h")
+        full = pd.date_range(pd.Timestamp(args.start), gmt_end + pd.Timedelta(hours=23), freq="h")
         frame = frame.reindex(full)                         # every hour present; gaps stay empty
         for variable, name in VARIABLES.items():
             columns[f"{zone}_{name}"] = frame[column_name(variable, args.lead)]
@@ -139,6 +142,8 @@ def main() -> None:
 
     out = pd.DataFrame(columns)
     out.index = out.index - pd.Timedelta(hours=5)          # UTC -> fixed UTC-05:00 clock
+    out = out[(out.index >= pd.Timestamp(args.start) - pd.Timedelta(hours=5))
+              & (out.index <= pd.Timestamp(args.end) + pd.Timedelta(hours=23))]
     out.index.name = "ts"
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / f"weather_forecasts_previous_day{args.lead}.csv"

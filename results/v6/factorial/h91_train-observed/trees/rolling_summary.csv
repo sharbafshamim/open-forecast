@@ -1,0 +1,16 @@
+model,feature_mode,folds,mean_rmse,median_rmse,mean_rank,wins
+persistence,weather_time_history,6,187.85091488044793,157.65724385479018,2.0,5
+hist_gradient_boosting,weather_time_history,6,242.48470308810747,167.44506535756744,4.666666666666667,0
+hist_gradient_boosting@lead0,weather_time_history,6,243.25974152989235,167.6632521029774,5.333333333333333,1
+hist_gradient_boosting@noise5,weather_time_history,6,252.961388150915,166.53375576102187,5.5,0
+hist_gradient_boosting@lead2,weather_time_history,6,245.68551388811636,167.31975116510006,6.0,0
+hist_gradient_boosting@lead1,weather_time_history,6,243.84562175135702,168.46389548710113,6.0,0
+hist_gradient_boosting@lead3,weather_time_history,6,246.67437745858115,168.04710771607807,7.0,0
+hist_gradient_boosting@noise7,weather_time_history,6,265.11832819911757,187.28510130824606,7.666666666666667,0
+hist_gradient_boosting@lead2,calendar_history,6,282.02606400333855,217.45404084629956,10.833333333333334,0
+hist_gradient_boosting@lead1,calendar_history,6,282.02606400333855,217.45404084629956,10.833333333333334,0
+hist_gradient_boosting,calendar_history,6,282.02606400333855,217.45404084629956,10.833333333333334,0
+hist_gradient_boosting@lead0,calendar_history,6,282.02606400333855,217.45404084629956,10.833333333333334,0
+hist_gradient_boosting@noise5,calendar_history,6,282.02606400333855,217.45404084629956,10.833333333333334,0
+hist_gradient_boosting@lead3,calendar_history,6,282.02606400333855,217.45404084629956,10.833333333333334,0
+hist_gradient_boosting@noise7,calendar_history,6,282.02606400333855,217.45404084629956,10.833333333333334,0

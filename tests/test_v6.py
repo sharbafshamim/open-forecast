@@ -332,3 +332,10 @@ def test_lear_fits_windows_shorter_than_its_feature_count():
     columns = [f"f{i}" for i in range(116)] + [f"dow_{d}" for d in range(4)]
     out = _fit_predict("lear", x, y, x[:2], {"_columns": columns}, 0)   # 40 days, 120 features
     assert out.shape == (2, 24) and np.isfinite(out).all()
+
+
+def test_test_origin_hours_subsample():
+    start = pd.Timestamp("2024-06-01")
+    index = pd.date_range("2024-01-01", "2024-07-15", freq="h")
+    split = make_fold_builder(start, 7, 28, test_origin_hours=[9, 21])(index, H)
+    assert set(split.test.hour) == {9, 21} and len(split.test) == 14

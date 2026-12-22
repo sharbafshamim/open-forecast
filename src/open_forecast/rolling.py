@@ -32,7 +32,8 @@ from .experiment import run_experiment
 
 
 def make_fold_builder(test_start: pd.Timestamp, window_days: int, validation_days: float,
-                      data_start: pd.Timestamp | None = None, lookback_hours: int = 0):
+                      data_start: pd.Timestamp | None = None, lookback_hours: int = 0,
+                      test_origin_hours: list[int] | None = None):
     """Fold with an H-hour embargo; with ``data_start`` (history cap) the first
     training origin is ``data_start + lookback_hours`` so no input reaches
     before the declared history."""
@@ -45,6 +46,8 @@ def make_fold_builder(test_start: pd.Timestamp, window_days: int, validation_day
             train = train[train >= data_start + pd.Timedelta(hours=lookback_hours)]
         validation = index[(index >= validation_start) & (index < test_start - h)]
         test = index[(index >= test_start) & (index < test_end)]
+        if test_origin_hours is not None:      # v6: score only these origin hours (costly models)
+            test = test[test.hour.isin(test_origin_hours)]
         if min(len(train), len(validation), len(test)) == 0:
             raise ValueError(f"Empty partition for fold starting {test_start}")
         return Split(train, validation, test, horizon, horizon, horizon)
@@ -63,8 +66,10 @@ def input_lookback_hours(config: dict, modes: list[str]) -> int:
     return int(max(reach))
 
 
-def fold_settings(config: dict, start: pd.Timestamp, modes: list[str]):
-    """Validation length, data start and training overrides of one fold."""
+def fold_settings(config: dict, start: pd.Timestamp, modes: list[str], models: list[str] | None = None):
+    """Validation length, data start and training overrides of one fold.
+
+    The fixed-epoch rule is needed (and enforced) only when a deep model runs."""
     rolling = config["rolling"]
     history = rolling.get("history_days")
     if history is None:
@@ -74,6 +79,10 @@ def fold_settings(config: dict, start: pd.Timestamp, modes: list[str]):
         return config, float(rolling["validation_days"]), data_start, input_lookback_hours(config, modes)
     fold_config = yaml_copy(config)
     training = fold_config["training"]
+    from .experiment import DEEP_MODELS
+
+    if models is not None and not set(models) & set(DEEP_MODELS):
+        return fold_config, history / 4.0, data_start, input_lookback_hours(config, modes)
     if training.get("short_history_epochs") is None:
         raise ValueError("training.short_history_epochs is required for histories under "
                          f"{rolling.get('short_history_days', 90)} days (see PROTOCOL.md)")
@@ -105,11 +114,11 @@ def run_rolling(config: dict, models: list[str], modes: list[str], output: str |
         if (fold_dir / "metrics.csv").exists():
             metrics = pd.read_csv(fold_dir / "metrics.csv")
         else:
-            fold_config, validation_days, data_start, lookback = fold_settings(config, start, modes)
+            fold_config, validation_days, data_start, lookback = fold_settings(config, start, modes, models)
             metrics, _ = run_experiment(
                 fold_config, models, modes, fold_dir, epochs_override,
                 split_builder=make_fold_builder(start, rolling["window_days"], validation_days,
-                                                data_start, lookback),
+                                                data_start, lookback, rolling.get("test_origin_hours")),
                 save_figures=False,
                 data_start=data_start,
             )

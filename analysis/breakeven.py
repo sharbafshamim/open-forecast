@@ -64,14 +64,20 @@ def daily_sums(predictions: pd.DataFrame) -> pd.DataFrame:
                          "load": predictions["actual"].groupby(day).sum()})
 
 
-def load_cells(manifest: pd.DataFrame, root: Path) -> tuple[pd.DataFrame, dict[int, pd.DataFrame]]:
-    """Daily sums per manifest row; LSTM seeds of one cell are averaged."""
+def load_cells(manifest: pd.DataFrame, root: Path,
+               origin_hours: list[int] | None = None) -> tuple[pd.DataFrame, dict[int, pd.DataFrame]]:
+    """Daily sums per manifest row; LSTM seeds of one cell are averaged.
+
+    ``origin_hours`` keeps only forecasts issued at those hours, so cells scored
+    on every hour and cells scored on a subsample are compared on the same origins."""
     sums, origins = {}, None
     for i, row in manifest.iterrows():
         path = Path(row["path"])
         path = path if path.is_absolute() else root / path
         frame = pd.read_csv(path / "rolling_test_predictions.csv.gz")
         frame = frame[(frame["model"] == row["model"]) & (frame["feature_mode"] == row["feature_mode"])]
+        if origin_hours is not None:
+            frame = frame[pd.to_datetime(frame["forecast_origin"]).dt.hour.isin(origin_hours)]
         if frame.empty:
             raise ValueError(f"no predictions for {row['model']} / {row['feature_mode']} in {path}")
         key = set(zip(frame["forecast_origin"], frame["zone"]))
@@ -198,13 +204,15 @@ def main() -> None:
     parser.add_argument("--foundation", default="chronos2")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--resamples", type=int, default=RESAMPLES)
+    parser.add_argument("--origin-hours", type=int, nargs="+",
+                        help="keep only forecasts issued at these hours (e.g. 9 21)")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--predict", type=Path,
                         help="RQ5 test cells: history_days, weather_mae, model, observed_gap (nRMSE points)")
     args = parser.parse_args()
 
     manifest = pd.read_csv(args.manifest)
-    cells, cell_sums = load_cells(manifest, args.manifest.parent)
+    cells, cell_sums = load_cells(manifest, args.manifest.parent, args.origin_hours)
     point = scores(cell_sums)
     cells = cells.join(point)
     args.out.mkdir(parents=True, exist_ok=True)

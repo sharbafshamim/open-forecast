@@ -1,0 +1,42 @@
+# v6 Experiment B, step 3 (memory test): Chronos-2 with a 8,192-h context instead
+# of 2,048 h. Check Chronos-2's maximum context length before running.
+# Run with: --models chronos2 --information-sets price_exogenous
+calibration_days: null
+dataset:
+  format: isone_price
+  paths:
+  - data/raw/isone/2023_smd_hourly.xlsx
+  - data/raw/isone/2024_smd_hourly.xlsx
+  - data/raw/isone/2025_smd_hourly.xlsx
+  weather_forecast:
+    csv: data/raw/isone/weather_forecasts_system_previous_day2.csv
+    scope: test
+features:
+  holidays:
+    calendar: US
+foundation:
+  calendar_covariates: true
+  context_hours: 8192
+lear_ensemble:
+  recalibration_days: 1
+  windows:
+  - 56
+  - 84
+  - 364
+  - 728
+models:
+  et:
+    max_features: 0.33
+    min_samples_leaf: 5
+    n_estimators: 300
+  hgb:
+    learning_rate: 0.05
+    max_iter: 300
+    max_leaf_nodes: 31
+recalibration_days:
+  default: 7
+  lear: 7
+seed: 42
+test:
+  end: '2025-12-31'
+  start: '2025-01-01'

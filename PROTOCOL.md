@@ -1,0 +1,80 @@
+# Analysis protocol, v6 (DRAFT, not frozen)
+
+This file fixes, before the runs, what the v6 study tests and how. It is frozen by
+the tag `v6.0-protocol`; the 2026 holdout is not loaded, plotted or summarised
+before that tag. Results on 2025 are exploratory (2025 has already been seen);
+results on 2026 are confirmatory. Fields marked `TO FILL` are completed from the
+2025 runs before the freeze.
+
+## Research questions and hypotheses
+
+| ID | Question | Hypothesis (direction not assumed) | Primary measure |
+| --- | --- | --- | --- |
+| RQ1 | How does real weather-forecast error change each family's load error and ranking? | H1: the increase from observed to forecast weather differs between families | Pooled RMSE (MW) against weather MAE (degF) |
+| RQ1b | Model property or train/test mismatch? | H2: training on forecast weather shrinks the degradation of trained models | RMSE change, forecast->forecast vs observed->forecast |
+| RQ2 | How much local history do trained models need to beat a zero-shot model? | H3: a break-even history exists between 14 and 730 days | Shortest history whose 95% CI of (trained - Chronos-2) RMSE is below 0 |
+| RQ3 | Does weather quality move that break-even? | H4: the break-even differs between observed and lead-2 weather | n*(lead 2) - n*(observed) on the RQ5 curve, bootstrap CI; grid version reported too |
+| RQ4 | What explains Chronos-2's ISO-NE price advantage? | H5: it shrinks with forecast weather and against the LEAR ensemble; most of it is daily level | MAE gap; level share of the MSE gap |
+| RQ5 | Can the break-even be predicted from weather-forecast error? | H6: the fitted curve predicts break-even on unseen data | 2026 cells and Tetouan, rules below |
+
+## Experiment A (ISO-NE load factorial)
+
+* Windows: six 28-day windows of 2025 starting Jan 1, Mar 1, May 1, Jul 1, Sep 1, Nov 1 (`configs/isone_factorial.yaml`).
+* Histories: 14, 30, 91, 182, 365, 730 days (`--history-days`).
+* Test weather: SMD observed; Open-Meteo lead 0; GFS leads 1, 2, 3 (`--test-weather-variants`, one fit scored under all).
+  Lead 2 is the primary operational condition (always published before the origin). Lead 1 is an optimistic
+  sensitivity (not published in time for the last ~6 h of the horizon). Lead 0 is never operational: it measures
+  the station/source mismatch only. Lead 3 is a degraded condition.
+* Weather error w of a test weather = mean over the 8 zones of the dry-bulb MAE (degF) against SMD observed,
+  over the hours whose weather enters the test forecasts (`analysis/weather_error.py`); 0 for observed weather.
+* Training weather: SMD observed; GFS lead 2 (`--train-weather`), subject to D1.
+* Models: gradient boosting (set B), LSTM (set B, 3 seeds: 42, 43, 44), Chronos-2 with weather, calendar and holiday covariates; references Chronos-Bolt small and gradient boosting in `calendar_history` (no weather).
+* Holiday features for every model: US federal holidays on their actual and observed dates (`is_holiday`) and
+  bridge days, the day after Thanksgiving, Dec 24 and Dec 31 (`is_bridge`), on the local New York calendar.
+* Short-history rule (histories under 90 days): validation = last 25% of the history; LSTM trained for `short_history_epochs` epochs, final weights kept. `short_history_epochs` = median `best_epoch` of the 730-day LSTM runs: **TO FILL**.
+* Chronos-2 context: min(512 h, data since `test_start - history`).
+
+## Experiment B (ISO-NE price)
+
+* Forecast weather: GFS lead 2, load-weighted system series, on the test days (`configs/isone_price_v6.yaml`).
+* LEAR ensemble: windows 56, 84, 364, 728 days, recalibrated daily.
+* Memory test: Chronos-2 context 8,192 h vs 2,048 h.
+* Decomposition: daily MSE = level + shape (`analysis/price_decomposition.py`); level share of each model's MSE gap to Chronos-2 with a 7-day block bootstrap CI.
+* Regimes from prices up to D-1: trend (28-day mean vs the 28 days before, +-10%); volatility (28-day std of daily means vs the 2023-24 median of the same statistic). Spike days descriptive only.
+
+## Statistics
+
+* Load pairs: Diebold-Mariano, HLN, Newey-West 168 h; Holm over the 8 zones.
+* Price pairs: multivariate DM, Newey-West 7 days; Holm over markets.
+* Cells, break-even, curves: moving-block bootstrap over test days, 7-day blocks, 2,000 resamples, applied to all cells at once (`analysis/breakeven.py`).
+* "Beats" = significant after adjustment; otherwise "lower error". LSTM gaps under two seed standard deviations are not called differences.
+
+## RQ5 curve and out-of-sample rules
+
+Fitted on nRMSE (%) of the 2025 cells, trained on observed weather:
+
+    trained:     a + b * n^(-alpha) + s_T * w
+    foundation:  c + s_FM * w
+    n*(w) = (b / (c - a + (s_FM - s_T) * w))^(1/alpha), none if the denominator <= 0
+
+* Frozen parameters (gradient boosting, LSTM): **TO FILL** from `rq5_fit.json`.
+* 2026 test: cells with 91 and 730 days of history, observed and lead-2 weather. Pass if the observed gap has the predicted sign and lies inside the 95% prediction interval (bootstrap parameter spread + residual SD) in at least 3 of 4 cells.
+* Tetouan test (weaker, reported as such): predicted n*(0) against the first rolling window in which the best tree ensemble matches the zero-shot models.
+
+## Decision rules
+
+| ID | Decision | If yes | If no |
+| --- | --- | --- | --- |
+| D1 | Dew point archived for 2023? | Full forecast-training arm | Forecast arm trains only on archived hours (expected from January 2024); arms are compared at equal effective history using `train_origins_used` in `weather_inputs.json`, or temperature only in every arm if that leaves under 6 months |
+| D2 | Lead 1 published before every origin it serves? | (resolved, no) | Lead 1 is an optimistic sensitivity: runs publish 4-6 h after initialisation, so the last ~6 h of a 24-h horizon use an unpublished run. The Single Runs API, which could replay exact runs, archives GFS only from April 2026 |
+| D3 | Full 2026 SMD year published at the freeze? | Full-year holdout | Published months, listed here before opening: **TO FILL** |
+| D4 | LSTM grid fits the time budget? | 3 seeds, 6 windows | 2 seeds or windows Jan, Apr, Jul, Oct |
+| D5 | Checkpoint released before 2026-01-01? | In the holdout | 2025 only |
+| D6 | Chronos-2's price advantage survives B1-B2? | Report what remains and its decomposition | Report it as baseline- and proxy-dependent |
+| D7 | Break-even within 730 days? | Report it with CI | "No break-even within 730 days"; extend to the history available for late-2025 windows |
+
+## Freeze record
+
+* Tag: `v6.0-protocol` - **TO FILL** (commit hash)
+* Models and checkpoint dates: **TO FILL**
+* 2026 months: **TO FILL**

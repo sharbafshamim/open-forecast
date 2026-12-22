@@ -12,9 +12,14 @@ from sklearn.preprocessing import StandardScaler
 from .contracts import SequencePartition, Split, TabularPartition
 
 
-FeatureMode = Literal["weather_time", "weather_time_history", "weather_time_history_weekly"]
+FeatureMode = Literal["weather_time", "weather_time_history", "weather_time_history_weekly",
+                      "calendar_history"]
 
-HISTORY_MODES = {"weather_time_history", "weather_time_history_weekly"}
+HISTORY_MODES = {"weather_time_history", "weather_time_history_weekly", "calendar_history"}
+# Set B without weather (v6): calendar of t+H + load observed in [t-23, t]. Its
+# error cannot depend on weather quality, so it is the flat reference curve of
+# the weather-quality experiments.
+WEATHER_FREE_MODES = {"calendar_history"}
 # Mode B+ adds the target-aligned weekly lags. At a 24-h horizon the lag of
 # 144 h equals y(t + H - 168 h): the value the seasonal-naive benchmark uses.
 DEFAULT_WEEKLY_LAGS = (144, 168)
@@ -28,8 +33,10 @@ DEFAULT_WEEKLY_LAGS = (144, 168)
 #                                      (observed past + declared proxy for t+1..t+H)
 #   B  (weather_time_history):         A + load observed in [t-23, t]
 #   B+ (weather_time_history_weekly):  A + all load observed up to t
+#   B-W (calendar_history):            calendar of t+H + load observed in [t-23, t]
 LOAD_WINDOW_HOURS = {"weather_time": 0, "weather_time_history": 24,
-                     "weather_time_history_weekly": None}   # None = unlimited
+                     "weather_time_history_weekly": None,   # None = unlimited
+                     "calendar_history": 24}
 
 
 def chronological_split(
@@ -67,8 +74,81 @@ def chronological_split(
     )
 
 
-def _calendar_features(index: pd.DatetimeIndex) -> pd.DataFrame:
-    return pd.DataFrame(
+US_FIXED_DATE_HOLIDAYS = ((1, 1), (6, 19), (7, 4), (11, 11), (12, 25))
+
+
+def _us_holidays(first: pd.Timestamp, last: pd.Timestamp) -> tuple[pd.DatetimeIndex, pd.DatetimeIndex]:
+    """US federal holidays (actual AND observed dates) and bridge days.
+
+    pandas' federal calendar gives observed dates only (July 4th on a Saturday
+    becomes Friday July 3rd); load follows the actual day too, so both are
+    flagged. Bridge days with known load effects: the day after Thanksgiving,
+    December 24th and December 31st.
+    """
+    from pandas.tseries.holiday import USFederalHolidayCalendar
+
+    observed = USFederalHolidayCalendar().holidays(start=first, end=last)
+    years = range(first.year, last.year + 1)
+    actual = pd.DatetimeIndex([pd.Timestamp(y, m, d) for y in years for m, d in US_FIXED_DATE_HOLIDAYS])
+    holidays = observed.union(actual)
+    thanksgiving = [d for d in observed if d.month == 11 and d.day >= 22 and d.dayofweek == 3]
+    bridges = pd.DatetimeIndex([d + pd.Timedelta(days=1) for d in thanksgiving]
+                               + [pd.Timestamp(y, 12, 24) for y in years]
+                               + [pd.Timestamp(y, 12, 31) for y in years])
+    return holidays, bridges
+
+
+def _local_days(index: pd.DatetimeIndex, clock: dict | None) -> pd.DatetimeIndex:
+    """Calendar day of each timestamp on the local wall clock.
+
+    ``clock = {"fixed_utc_offset_hours": -5, "local_tz": "America/New_York"}``
+    declares that ``index`` runs on a fixed offset (the ISO-NE loader's clock);
+    without it the index's own clock is used (Tetouan, price data).
+    """
+    if not clock:
+        return index.normalize()
+    utc = (index - pd.Timedelta(hours=clock["fixed_utc_offset_hours"])).tz_localize("UTC")
+    return utc.tz_convert(clock["local_tz"]).tz_localize(None).normalize()
+
+
+def holiday_features(index: pd.DatetimeIndex, spec: dict | None) -> pd.DataFrame:
+    """Holiday indicators of each timestamp's local calendar day (known in advance).
+
+    ``spec`` comes from ``features.holidays`` in the configuration:
+      ``{"calendar": "US"}``          US federal holidays, actual and observed
+                                      dates (``is_holiday``) + bridge days: day
+                                      after Thanksgiving, Dec 24, Dec 31 (``is_bridge``)
+      ``{"dates": [...]}``            explicit holiday dates (e.g. Morocco 2017)
+      ``{"periods": [[start, end]]}`` inclusive multi-day periods (e.g. Ramadan)
+      ``{"clock": {...}}``            the index's clock (see ``_local_days``)
+    The keys can be combined. ``None`` or ``{}`` returns no columns, which keeps
+    v5 runs unchanged.
+    """
+    if not spec:
+        return pd.DataFrame(index=index)
+    days = _local_days(index, spec.get("clock"))
+    holidays = pd.DatetimeIndex(pd.to_datetime(spec.get("dates", [])))
+    bridges = None
+    calendar = spec.get("calendar")
+    if calendar:
+        if calendar != "US":
+            raise ValueError(f"Unknown holiday calendar: {calendar}")
+        us, bridges = _us_holidays(days.min() - pd.Timedelta(days=1), days.max() + pd.Timedelta(days=1))
+        holidays = holidays.union(us)
+    out = pd.DataFrame({"is_holiday": days.isin(holidays.normalize()).astype(float)}, index=index)
+    if bridges is not None:
+        out["is_bridge"] = days.isin(bridges).astype(float)
+    periods = spec.get("periods", [])
+    if periods:
+        inside = np.zeros(len(index), dtype=bool)
+        for start, end in periods:
+            inside |= (days >= pd.Timestamp(start)) & (days <= pd.Timestamp(end))
+        out["in_holiday_period"] = inside.astype(float)
+    return out
+
+
+def _calendar_features(index: pd.DatetimeIndex, holidays: dict | None = None) -> pd.DataFrame:
+    calendar = pd.DataFrame(
         {
             "hour_sin": np.sin(2 * np.pi * index.hour / 24),
             "hour_cos": np.cos(2 * np.pi * index.hour / 24),
@@ -78,6 +158,7 @@ def _calendar_features(index: pd.DatetimeIndex) -> pd.DataFrame:
         },
         index=index,
     )
+    return pd.concat([calendar, holiday_features(index, holidays)], axis=1)
 
 
 def build_tabular_frame(
@@ -90,6 +171,7 @@ def build_tabular_frame(
     rolling_windows: list[int],
     weekly_lags: list[int] | tuple[int, ...] = DEFAULT_WEEKLY_LAGS,
     weather_path_stats: bool = False,
+    holidays: dict | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """
     Build a direct t+H tabular task.
@@ -99,17 +181,20 @@ def build_tabular_frame(
     ``weather_path_stats`` it also summarises the weather path over
     [t+1, t+H] (mean, min, max), the same window the sequence models see.
     Mode B adds load lags 0..23 h and rolling means ending at t; mode B+ adds
-    the weekly lags. The proxy is a declared experimental assumption, never a
-    silent production claim.
+    the weekly lags; ``calendar_history`` is B without any weather. The proxy
+    is a declared experimental assumption, never a silent production claim.
     """
+    if mode not in LOAD_WINDOW_HOURS:
+        raise ValueError(f"Unknown feature mode: {mode}")
+    use_weather = mode not in WEATHER_FREE_MODES
     target_time = hourly.index + pd.Timedelta(hours=horizon_hours)
     ahead = hourly[weather].shift(-horizon_hours)
     future_weather = ahead.add_prefix("target_weather_")
-    calendar = _calendar_features(target_time)
+    calendar = _calendar_features(target_time, holidays)
     calendar.index = hourly.index
 
-    blocks = [future_weather, calendar]
-    if weather_path_stats:
+    blocks = [future_weather, calendar] if use_weather else [calendar]
+    if weather_path_stats and use_weather:
         # value at t summarises weather over [t+1, t+H]
         window = ahead.rolling(horizon_hours, min_periods=horizon_hours)
         blocks += [window.mean().add_prefix("path_mean_"), window.min().add_prefix("path_min_"),
@@ -159,6 +244,7 @@ def build_sequence_partitions(
     lookback_hours: int,
     split: Split,
     weekly_lags: list[int] | tuple[int, ...] = DEFAULT_WEEKLY_LAGS,
+    holidays: dict | None = None,
 ) -> dict[str, SequencePartition]:
     """
     Create [sample, zone, lookback, feature] tensors for recurrent/Transformer models.
@@ -167,16 +253,16 @@ def build_sequence_partitions(
     receives its own consumption history, preserving the controlled
     feature-availability question without leaking the future target.
     """
+    if mode not in LOAD_WINDOW_HOURS:
+        raise ValueError(f"Unknown feature mode: {mode}")
     target_time = hourly.index + pd.Timedelta(hours=horizon_hours)
-    exogenous = pd.concat(
-        [
-            # Same declared target-time weather proxy used by tabular models.
-            # At a final sequence step t it provides the proxy for target t+H.
-            hourly[weather].shift(-horizon_hours),
-            _calendar_features(target_time).set_index(hourly.index),
-        ],
-        axis=1,
-    )
+    calendar = _calendar_features(target_time, holidays).set_index(hourly.index)
+    blocks = [calendar]
+    if mode not in WEATHER_FREE_MODES:
+        # Same declared target-time weather proxy used by tabular models.
+        # At a final sequence step t it provides the proxy for target t+H.
+        blocks.insert(0, hourly[weather].shift(-horizon_hours))
+    exogenous = pd.concat(blocks, axis=1)
 
     exo_values = exogenous.to_numpy(dtype=np.float32)
     target_values = hourly[targets].to_numpy(dtype=np.float32)

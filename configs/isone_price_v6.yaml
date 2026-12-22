@@ -1,0 +1,44 @@
+# v6 Experiment B (PROTOCOL.md): ISO-NE day-ahead price with archived GFS lead-2
+# system weather on the test days (models calibrated on observed weather), a US
+# holiday dummy, the four-window LEAR ensemble recalibrated daily, and calendar
+# covariates for Chronos-2. Without dataset.weather_forecast this is the
+# observed-weather reference of v6.
+calibration_days: null
+dataset:
+  format: isone_price
+  paths:
+  - data/raw/isone/2023_smd_hourly.xlsx
+  - data/raw/isone/2024_smd_hourly.xlsx
+  - data/raw/isone/2025_smd_hourly.xlsx
+  weather_forecast:
+    csv: data/raw/isone/weather_forecasts_system_previous_day2.csv
+    scope: test
+models:
+  et:
+    max_features: 0.33
+    min_samples_leaf: 5
+    n_estimators: 300
+  hgb:
+    learning_rate: 0.05
+    max_iter: 300
+    max_leaf_nodes: 31
+recalibration_days:
+  default: 7
+  lear: 7
+seed: 42
+test:
+  end: '2025-12-31'
+  start: '2025-01-01'
+features:
+  holidays:
+    calendar: US
+lear_ensemble:
+  windows:
+  - 56
+  - 84
+  - 364
+  - 728
+  recalibration_days: 1
+foundation:
+  context_hours: 2048
+  calendar_covariates: true

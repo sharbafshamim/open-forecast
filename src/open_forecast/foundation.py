@@ -34,6 +34,18 @@ COVARIATE_MODELS = {"chronos2"}
 _PIPELINES: dict[str, object] = {}
 
 
+def calendar_covariates(index: pd.DatetimeIndex, holidays: dict | None) -> dict[str, np.ndarray]:
+    """Calendar and holiday features of each timestamp, for Chronos-2 (v6).
+
+    They are known for any future hour, so they are valid past AND future
+    covariates. Same columns the trained models get (``features._calendar_features``).
+    """
+    from .features import _calendar_features
+
+    frame = _calendar_features(index, holidays)
+    return {f"cal_{c}": frame[c].to_numpy(dtype=float) for c in frame.columns}
+
+
 def _default_factory(model: str, device: str):
     import torch
     from chronos import BaseChronosPipeline
@@ -115,12 +127,19 @@ def predict_load(
     ``future_frame`` (same index as ``hourly``) supplies the future weather
     covariates over t+1..t+H, e.g. archived forecasts; default ``hourly``.
 
-    Context = the last ``context_hours`` observations ending at t (inclusive).
+    Context = the last ``context_hours`` observations ending at t (inclusive),
+    never reaching before ``settings["context_start"]`` (v6 history cap: a
+    system with a short history has no older data).
     chronos2 additionally receives the zone's weather columns as covariates:
     past values over the context and the declared target-time weather proxy
-    over t+1..t+H (the same proxy the feature-based models use).
+    over t+1..t+H (the same proxy the feature-based models use); with
+    ``settings["calendar_covariates"]`` also the calendar and holiday features.
     """
     context = settings.get("context_hours", 512)
+    context_start = settings.get("context_start")
+    floor = 0 if context_start is None else int(hourly.index.searchsorted(pd.Timestamp(context_start)))
+    calendar = (calendar_covariates(hourly.index, settings.get("holidays"))
+                if settings.get("calendar_covariates") and model in COVARIATE_MODELS else {})
     device = settings.get("device", os.environ.get("OPEN_FORECAST_DEVICE", "cpu"))
     batch_size = settings.get("batch_size", 256)
     positions = hourly.index.get_indexer(origins)
@@ -133,11 +152,15 @@ def predict_load(
         zone_weather = [c for c in weather if c.startswith(f"{zone}_")] or list(weather)
         contexts, past, future = [], [], []
         for p in positions:
-            lo = max(0, p - context + 1)
+            if p < floor:
+                raise ValueError("Forecast origin lies before the declared data start.")
+            lo = max(floor, p - context + 1)
             contexts.append(series[lo : p + 1])
             if model in COVARIATE_MODELS:
-                past.append({c: hourly[c].to_numpy()[lo : p + 1] for c in zone_weather})
-                future.append({c: future_frame[c].to_numpy()[p + 1 : p + 1 + horizon] for c in zone_weather})
+                past.append({**{c: hourly[c].to_numpy()[lo : p + 1] for c in zone_weather},
+                             **{c: v[lo : p + 1] for c, v in calendar.items()}})
+                future.append({**{c: future_frame[c].to_numpy()[p + 1 : p + 1 + horizon] for c in zone_weather},
+                               **{c: v[p + 1 : p + 1 + horizon] for c, v in calendar.items()}})
         use_cov = model in COVARIATE_MODELS
         path = forecast_batch(model, contexts, horizon, past if use_cov else None,
                               future if use_cov else None, device, batch_size)
@@ -168,6 +191,12 @@ def predict_price_days(
     """
     past_delay_hours = past_delay_hours or {}
     context = settings.get("context_hours", 2048)
+    future_override = settings.get("future_override")   # v6: forecast weather for day D
+    # v6: trailing context hours that lie after the bidding gate (ISO-NE: 15, i.e.
+    # D-1 from hour-ending 10); overridden series take their forecast values there
+    gate_hours = int(settings.get("override_past_hours", 0))
+    calendar = (calendar_covariates(hourly.index, settings.get("holidays"))
+                if settings.get("calendar_covariates") and use_exogenous else {})
     device = settings.get("device", os.environ.get("OPEN_FORECAST_DEVICE", "cpu"))
     price = hourly["Price"].to_numpy(dtype=float)
     contexts, past, future = [], [], []
@@ -178,10 +207,22 @@ def predict_price_days(
         lo = max(0, end - context)
         contexts.append(price[lo:end])
         if use_exogenous:
-            past.append({c: hourly[c].shift(past_delay_hours.get(c, 0)).bfill().to_numpy()[lo:end]
-                         for c in exogenous_lags})
-            future.append({c: hourly[c].to_numpy()[end : end + 24]
-                           for c, lags in exogenous_lags.items() if 0 in lags})
+            item = {}
+            for c in exogenous_lags:
+                values = hourly[c].shift(past_delay_hours.get(c, 0)).bfill().to_numpy()[lo:end]
+                if gate_hours and future_override is not None and c in future_override:
+                    # hours of D-1 after the bidding gate are not observed yet when the
+                    # forecast is made: the forecaster has the same archived forecast there
+                    values = values.copy()
+                    values[-gate_hours:] = future_override[c].to_numpy()[end - gate_hours:end]
+                item[c] = values
+            past.append({**item, **{c: v[lo:end] for c, v in calendar.items()}})
+            # past covariates stay observed; day-D values of a column come from
+            # ``future_override`` (archived forecasts) when one is declared
+            source = {c: (future_override[c] if future_override is not None and c in future_override
+                          else hourly[c]).to_numpy() for c, lags in exogenous_lags.items() if 0 in lags}
+            future.append({**{c: v[end : end + 24] for c, v in source.items()},
+                           **{c: v[end : end + 24] for c, v in calendar.items()}})
     if use_exogenous and model not in COVARIATE_MODELS:
         raise ValueError(f"{model} cannot use exogenous covariates")
     return forecast_batch(model, contexts, 24, past if use_exogenous else None,

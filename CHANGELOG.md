@@ -1,5 +1,34 @@
 # Changelog
 
+## v6 (in progress): when does pretraining pay off? (PROTOCOL.md)
+
+All v6 behaviour is opt-in through configuration, so v5 runs reproduce unchanged.
+
+* **Holidays** (`features.holidays`): US federal holidays or explicit dates and
+  periods (Morocco 2017 in `configs/tetouan_rolling_v6.yaml`, to be verified),
+  for every trained model; a holiday dummy for price day D.
+* **Calendar covariates for Chronos-2** (`foundation.calendar_covariates`): the
+  same calendar and holiday features as future covariates, load and price.
+* **Weather-free information set** `calendar_history` (set B without weather),
+  the flat reference of the weather-quality experiments.
+* **History cap** (`rolling.history_days`, `--history-days`): training origins,
+  input lags and Chronos-2 contexts stay inside the declared history; the
+  short-history rule (25% validation, fixed LSTM epochs, `restore_best: false`).
+  Explicit window lists (`rolling.test_starts`).
+* **Training on forecast weather** (`--train-weather`): hours the archive lacks
+  are dropped, never filled; counts in `weather_inputs.json`.
+* **Several test weathers per fit** (`--test-weather-variants label=csv`):
+  forecasts reported as `<model>@<label>`, no retraining.
+* **Deep models** record `best_epoch` (`deep_training.csv`).
+* **Prices**: archived system weather for day D (`dataset.weather_forecast`,
+  scope `test` or `all`); `lear_ensemble` (windows 56/84/364/728, daily
+  recalibration); Chronos-2 context length from config.
+* **Weather forecasts**: lead 0 to 3, `--coverage` report, load-weighted system series.
+* **Analysis**: `analysis/price_decomposition.py` (level/shape split, months,
+  ex-ante regimes) and `analysis/breakeven.py` (break-even with block-bootstrap
+  CIs, RQ3 interaction, RQ5 curve and out-of-sample check).
+* `tests/test_v6.py`, `PROTOCOL.md` (draft), `scripts/reproduce_v6.sh`.
+
 ## v5 (November 2026): response to an external review
 
 * **Final results committed** (`results/`, tables in `results/paper/`): all v5

@@ -86,6 +86,13 @@ def main() -> None:
         base = yaml.safe_load(args.config.read_text())
         if args.weather_forecast:
             base["dataset"]["weather_forecast_csv"] = str(args.weather_forecast)
+        if args.train_weather:
+            base["dataset"]["train_weather_csv"] = str(args.train_weather)
+        if args.test_weather_variants:
+            base["dataset"]["test_weather_variants"] = dict(
+                item.split("=", 1) for item in args.test_weather_variants)
+        if getattr(args, "history_days", None):
+            base.setdefault("rolling", {})["history_days"] = args.history_days
         seeds = args.seeds or [None]
         for seed in seeds:
             config = yaml.safe_load(yaml.safe_dump(base))
@@ -108,6 +115,14 @@ def _add_common(sub: argparse.ArgumentParser) -> None:
                      help="repeat the run for each training seed (outputs in <output>/seed_<s>)")
     sub.add_argument("--weather-forecast", type=Path,
                      help="CSV of archived day-ahead weather forecasts used for the test origins")
+    sub.add_argument("--train-weather", type=Path,
+                     help="v6: CSV of archived forecasts used as weather in training and validation "
+                          "(hours the archive lacks are dropped, never filled)")
+    sub.add_argument("--test-weather-variants", nargs="+", metavar="LABEL=CSV",
+                     help="v6: extra test weathers scored with the same fitted models, "
+                          "reported as <model>@<label>")
+    sub.add_argument("--history-days", type=float,
+                     help="v6 (rolling only): local training history in days before each window")
 
 
 if __name__ == "__main__":

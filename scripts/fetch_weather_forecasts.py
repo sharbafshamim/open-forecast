@@ -12,11 +12,30 @@ per zone variable, in degrees Fahrenheit like the SMD files.
 
 Usage:  python scripts/fetch_weather_forecasts.py [--lead 2] [--start 2024-12-01] [--end 2025-12-31]
 
+v6 additions
+* ``--lead 0`` is the latest run (no ``_previous_dayN`` suffix): it isolates the
+  station / source mismatch from forecast error in the weather-quality ladder.
+* ``--coverage`` prints, per variable and lead, the first month with data, by
+  sampling one week per quarter at one station. Run it first: the archive starts
+  in January 2024 for most variables (GFS 2 m temperature from March 2021), which
+  decides whether models can be TRAINED on forecasts for 2023 (PROTOCOL.md, D1).
+* ``--system-weights-from <SMD workbooks>`` also writes a load-weighted
+  system-level series (columns Dry_Bulb, Dew_Point) for the price experiments,
+  weights = each zone's mean RT_Demand in those files.
+* Lead is defined by Open-Meteo as "predicted N x 24 h before the valid time",
+  not by issue time, and runs are published 4-6 h after initialisation. For a
+  24-h horizon, lead 2 (run about 48 h before the valid hour, published about
+  42 h before) is always available at the origin; lead 1 (published about 18 h
+  before the valid hour) is not for the last ~6 hours of the horizon, so it is an
+  optimistic sensitivity only. Lead 0 (latest run) is never available at the
+  origin: it only measures the station/source mismatch. The Single Runs API,
+  which could replay exact runs, archives GFS only from April 2026 (PROTOCOL.md, D2).
+* Hours outside the archive are written as empty cells, never filled.
+
 Requests are made one month at a time with retries, because year-long requests time out.
 
-The station of each zone is the zone's main airport (listed below); the
-script prints the correlation of each forecast series with the observed SMD
-weather so the mapping can be checked.
+The station of each zone is the zone's main airport (listed below); check the
+mapping against the observed SMD weather with ``analysis/weather_error.py``.
 """
 
 from __future__ import annotations
@@ -24,6 +43,7 @@ from __future__ import annotations
 import argparse
 import json
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -44,8 +64,17 @@ VARIABLES = {"temperature_2m": "Dry_Bulb", "dew_point_2m": "Dew_Point"}
 ENDPOINT = "https://previous-runs-api.open-meteo.com/v1/forecast"
 
 
+def column_name(variable: str, lead: int) -> str:
+    return variable if lead == 0 else f"{variable}_previous_day{lead}"
+
+
+def empty_range(start: str, end: str, lead: int) -> pd.DataFrame:
+    index = pd.date_range(start, pd.Timestamp(end) + pd.Timedelta(hours=23), freq="h", name="time")
+    return pd.DataFrame({column_name(v, lead): float("nan") for v in VARIABLES}, index=index)
+
+
 def fetch(lat: float, lon: float, start: str, end: str, lead: int, model: str) -> pd.DataFrame:
-    hourly = ",".join(f"{v}_previous_day{lead}" for v in VARIABLES)
+    hourly = ",".join(column_name(v, lead) for v in VARIABLES)
     query = urllib.parse.urlencode({
         "latitude": lat, "longitude": lon, "hourly": hourly, "models": model,
         "start_date": start, "end_date": end, "temperature_unit": "fahrenheit",
@@ -56,6 +85,16 @@ def fetch(lat: float, lon: float, start: str, end: str, lead: int, model: str) -
             with urllib.request.urlopen(f"{ENDPOINT}?{query}", timeout=300) as response:
                 payload = json.loads(response.read())
             break
+        except urllib.error.HTTPError as error:
+            if 400 <= error.code < 500 and error.code != 429:
+                # a request the archive refuses (e.g. dates before it starts): no
+                # data for this range, reported as missing hours, not retried
+                print(f"  {start}..{end}: HTTP {error.code}, treated as missing", flush=True)
+                return empty_range(start, end, lead)
+            if attempt == 5:
+                raise
+            print(f"  retry {attempt} after HTTP {error.code}", flush=True)
+            time.sleep(15 * attempt)
         except Exception as error:                           # noqa: BLE001
             if attempt == 5:
                 raise
@@ -68,12 +107,19 @@ def fetch(lat: float, lon: float, start: str, end: str, lead: int, model: str) -
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--lead", type=int, default=2, choices=[1, 2, 3])
+    parser.add_argument("--lead", type=int, default=2, choices=[0, 1, 2, 3])
+    parser.add_argument("--coverage", action="store_true",
+                        help="report the first month with archived data per variable and lead, then exit")
+    parser.add_argument("--system-weights-from", nargs="+", type=Path,
+                        help="SMD workbooks whose mean zonal RT_Demand weights a system-level series")
     parser.add_argument("--start", default="2024-12-01")   # forecasts are only used for the 2025 test origins
     parser.add_argument("--end", default="2025-12-31")
     parser.add_argument("--model", default="gfs_seamless")
     parser.add_argument("--out", type=Path, default=Path("data/raw/isone"))
     args = parser.parse_args()
+    if args.coverage:
+        report_coverage(args.model)
+        return
 
     columns = {}
     for zone, (lat, lon) in ZONE_STATIONS.items():
@@ -84,8 +130,11 @@ def main() -> None:
             parts.append(fetch(lat, lon, str(start.date()), str(month_end.date()), args.lead, args.model))
             time.sleep(1.0)
         frame = pd.concat(parts)
+        frame = frame[~frame.index.duplicated()]
+        full = pd.date_range(pd.Timestamp(args.start), pd.Timestamp(args.end) + pd.Timedelta(hours=23), freq="h")
+        frame = frame.reindex(full)                         # every hour present; gaps stay empty
         for variable, name in VARIABLES.items():
-            columns[f"{zone}_{name}"] = frame[f"{variable}_previous_day{args.lead}"]
+            columns[f"{zone}_{name}"] = frame[column_name(variable, args.lead)]
         print(f"{zone}: {frame.notna().mean().min():.1%} of hours available", flush=True)
 
     out = pd.DataFrame(columns)
@@ -95,6 +144,49 @@ def main() -> None:
     path = args.out / f"weather_forecasts_previous_day{args.lead}.csv"
     out.round(2).to_csv(path)
     print(f"wrote {path}: {len(out)} hours, {out.notna().all(axis=1).mean():.1%} complete")
+    if args.system_weights_from:
+        weights = zone_weights(args.system_weights_from)
+        system = pd.DataFrame({name: sum(weights[z] * out[f"{z}_{name}"] for z in ZONE_STATIONS)
+                               for name in VARIABLES.values()})
+        system_path = args.out / f"weather_forecasts_system_previous_day{args.lead}.csv"
+        system.round(2).to_csv(system_path)
+        print(f"wrote {system_path} with weights {', '.join(f'{z} {w:.3f}' for z, w in weights.items())}")
+
+
+def zone_weights(workbooks: list[Path]) -> dict[str, float]:
+    """Each zone's share of mean RT_Demand over the given SMD workbooks."""
+    means = {}
+    for zone in ZONE_STATIONS:
+        values = pd.concat([pd.read_excel(p, sheet_name=zone, usecols=["RT_Demand"])["RT_Demand"]
+                            for p in workbooks])
+        means[zone] = float(values.mean())
+    total = sum(means.values())
+    return {zone: value / total for zone, value in means.items()}
+
+
+def report_coverage(model: str, first_year: int = 2021, last_year: int = 2026) -> None:
+    """First sampled month with any data, per variable and lead (one station)."""
+    lat, lon = ZONE_STATIONS["CT"]
+    rows = []
+    for lead in (0, 1, 2, 3):
+        for start in pd.date_range(f"{first_year}-01-01", f"{last_year}-12-31", freq="QS"):
+            if start > pd.Timestamp.now():
+                break
+            end = start + pd.Timedelta(days=6)
+            try:
+                frame = fetch(lat, lon, str(start.date()), str(end.date()), lead, model)
+            except Exception as error:                       # noqa: BLE001
+                print(f"  lead {lead} {start.date()}: {type(error).__name__}", flush=True)
+                continue
+            for variable in VARIABLES:
+                share = float(frame[column_name(variable, lead)].notna().mean())
+                rows.append({"lead": lead, "variable": variable, "week": start.date(), "share": share})
+            time.sleep(1.0)
+    table = pd.DataFrame(rows)
+    available = table[table["share"] > 0.9]
+    first = available.groupby(["variable", "lead"])["week"].min().unstack("lead")
+    print("first sampled week with >90% of hours, by variable (rows) and lead (columns):")
+    print(first.to_string())
 
 
 if __name__ == "__main__":

@@ -1,0 +1,106 @@
+# v6 reference run (PROTOCOL.md, Phase 0): the 13-window ISO-NE load evaluation
+# of v5 with US federal holiday flags for every trained model and calendar +
+# holiday covariates for Chronos-2. Its table replaces Table 3 as the reference.
+dataset:
+  format: isone_smd
+  paths:
+  - data/raw/isone/2023_smd_hourly.xlsx
+  - data/raw/isone/2024_smd_hourly.xlsx
+  - data/raw/isone/2025_smd_hourly.xlsx
+  target_columns:
+  - ME
+  - NH
+  - VT
+  - CT
+  - RI
+  - SEMA
+  - WCMA
+  - NEMA
+  unit: MW
+  weather_columns:
+  - ME_Dry_Bulb
+  - ME_Dew_Point
+  - NH_Dry_Bulb
+  - NH_Dew_Point
+  - VT_Dry_Bulb
+  - VT_Dew_Point
+  - CT_Dry_Bulb
+  - CT_Dew_Point
+  - RI_Dry_Bulb
+  - RI_Dew_Point
+  - SEMA_Dry_Bulb
+  - SEMA_Dew_Point
+  - WCMA_Dry_Bulb
+  - WCMA_Dew_Point
+  - NEMA_Dry_Bulb
+  - NEMA_Dew_Point
+features:
+  rolling_windows:
+  - 3
+  - 24
+  target_weather_proxy: observed_target_weather
+  tree_lags:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 6
+  - 12
+  - 23
+  weather_path_stats: true
+  weekly_lags:
+  - 144
+  - 168
+  holidays:
+    calendar: US
+    clock:                      # ISO-NE loader: fixed UTC-05:00 clock
+      fixed_utc_offset_hours: -5
+      local_tz: America/New_York
+forecast:
+  horizon_hours: 24
+  lookback_hours: 24
+models:
+  cross_attention_transformer:
+    d_model: 64
+    dropout: 0.1
+    nhead: 4
+    num_layers: 2
+  extra_trees:
+    max_depth: 20
+    n_estimators: 200
+  hist_gradient_boosting:
+    learning_rate: 0.05
+    max_depth: 10
+    max_iter: 200
+  lstm:
+    dropout: 0.1
+    hidden_size: 128
+    num_layers: 2
+  patchtst:
+    d_model: 64
+    dropout: 0.1
+    nhead: 4
+    num_layers: 2
+    patch_length: 4
+    stride: 2
+  random_forest:
+    max_depth: 20
+    n_estimators: 200
+rolling:
+  first_test_start: '2025-01-01'
+  last_test_start: '2025-12-03'
+  validation_days: 28
+  window_days: 28
+split:
+  train_fraction: 0.5
+  validation_fraction: 0.1667
+training:
+  batch_size: 64
+  early_stopping_patience: 10
+  epochs: 60
+  learning_rate: 0.001
+  seed: 42
+  weight_decay: 0.0001
+foundation:
+  context_hours: 512
+  calendar_covariates: true

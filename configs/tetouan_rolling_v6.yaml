@@ -1,0 +1,106 @@
+# v6 Tetouan rolling evaluation with Moroccan holidays (PROTOCOL.md).
+# 2017 dates checked against the published 2017 calendar (Medias24, "Maroc: le
+# calendrier des jours feries 2017"): Eid al-Fitr Mon 26-27 Jun, Eid al-Adha
+# Fri 1-2 Sep, 1 Muharram Fri 22 Sep, Mawlid Fri 1-2 Dec, 1st Ramadan Sat 27 May
+# (Ramadan = 27 May to 25 Jun, the day before Eid al-Fitr). Fixed national
+# holidays as listed by maroc.ma for 2017 (Amazigh New Year and Unity Day were
+# added in later years and are not included).
+dataset:
+  datetime_column: DateTime
+  path: data/raw/power_consumption.csv
+  target_columns:
+  - Zone 1
+  - Zone 2
+  unit: dataset units
+  weather_columns:
+  - Temperature
+  - Humidity
+  - Wind Speed
+  - general diffuse flows
+  - diffuse flows
+features:
+  rolling_windows:
+  - 3
+  - 24
+  target_weather_proxy: observed_target_weather
+  tree_lags:
+  - 0
+  - 1
+  - 2
+  - 3
+  - 6
+  - 12
+  - 23
+  weather_path_stats: true
+  weekly_lags:
+  - 144
+  - 168
+  holidays:
+    dates:
+    - '2017-01-01'
+    - '2017-01-11'
+    - '2017-05-01'
+    - '2017-06-26'
+    - '2017-06-27'
+    - '2017-07-30'
+    - '2017-08-14'
+    - '2017-08-20'
+    - '2017-08-21'
+    - '2017-09-01'
+    - '2017-09-02'
+    - '2017-09-22'
+    - '2017-11-06'
+    - '2017-11-18'
+    - '2017-12-01'
+    - '2017-12-02'
+    periods:
+    - - '2017-05-27'
+      - '2017-06-25'
+forecast:
+  horizon_hours: 24
+  lookback_hours: 24
+models:
+  cross_attention_transformer:
+    d_model: 64
+    dropout: 0.1
+    nhead: 4
+    num_layers: 2
+  extra_trees:
+    max_depth: 20
+    n_estimators: 200
+  hist_gradient_boosting:
+    learning_rate: 0.05
+    max_depth: 10
+    max_iter: 200
+  lstm:
+    dropout: 0.1
+    hidden_size: 128
+    num_layers: 2
+  patchtst:
+    d_model: 64
+    dropout: 0.1
+    nhead: 4
+    num_layers: 2
+    patch_length: 4
+    stride: 2
+  random_forest:
+    max_depth: 20
+    n_estimators: 200
+rolling:
+  first_test_start: '2017-03-05'
+  last_test_start: '2017-12-10'
+  validation_days: 21
+  window_days: 28
+split:
+  train_fraction: 0.7
+  validation_fraction: 0.15
+training:
+  batch_size: 64
+  early_stopping_patience: 10
+  epochs: 60
+  learning_rate: 0.001
+  seed: 42
+  weight_decay: 0.0001
+foundation:
+  context_hours: 512
+  calendar_covariates: true

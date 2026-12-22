@@ -44,6 +44,7 @@ DEEP_MODELS = {
     "cross_attention_transformer",
     "patchtst",
 }
+from .foundation import COVARIATE_MODELS as _COVARIATE_FM
 from .foundation import FOUNDATION_MODELS as _FM
 
 FOUNDATION_MODELS = set(_FM)
@@ -192,12 +193,17 @@ def _write_manifest(
 NAIVE_MODE = {"persistence": "weather_time_history", "seasonal_naive": "weather_time_history_weekly"}
 
 
-def with_weather_forecasts(hourly: pd.DataFrame, path: str | Path, weather: list[str]) -> pd.DataFrame:
-    """Copy of ``hourly`` whose weather columns hold archived forecasts where available.
+def apply_weather_forecasts(hourly: pd.DataFrame, path: str | Path, weather: list[str],
+                            fill_missing: bool = True) -> tuple[pd.DataFrame, pd.Series]:
+    """Copy of ``hourly`` whose weather columns hold archived forecasts.
 
     The CSV has a timestamp column ``ts`` on the same clock as ``hourly`` and one
     column per weather variable, each value being the forecast for that hour
     issued before the forecast origin (e.g. Open-Meteo ``previous_day2``).
+    Hours the archive lacks keep the observed value when ``fill_missing``
+    (the v5 behaviour) and become NaN otherwise, so that the rows that need
+    them are dropped rather than silently scored on observed weather.
+    Returns the frame and a boolean Series marking hours without a forecast.
     """
     fc = pd.read_csv(path, parse_dates=["ts"]).set_index("ts").sort_index()
     missing = sorted(set(weather) - set(fc.columns))
@@ -205,8 +211,14 @@ def with_weather_forecasts(hourly: pd.DataFrame, path: str | Path, weather: list
         raise ValueError(f"weather forecast file lacks columns: {missing}")
     out = hourly.copy()
     aligned = fc[weather].reindex(out.index)
-    out[weather] = aligned.where(aligned.notna(), out[weather])
-    return out
+    absent = aligned.isna().any(axis=1)
+    out[weather] = aligned.where(aligned.notna(), out[weather]) if fill_missing else aligned
+    return out, absent
+
+
+def with_weather_forecasts(hourly: pd.DataFrame, path: str | Path, weather: list[str]) -> pd.DataFrame:
+    """v5 interface: forecasts where available, observed weather elsewhere."""
+    return apply_weather_forecasts(hourly, path, weather, fill_missing=True)[0]
 
 
 def run_experiment(
@@ -217,11 +229,14 @@ def run_experiment(
     epochs_override: int | None = None,
     split_builder=None,
     save_figures: bool = True,
+    data_start: pd.Timestamp | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Run all requested model/scenario combinations under one protocol.
 
     ``split_builder(common_index, horizon_hours) -> Split`` replaces the default
     fractional chronological split (used by the rolling-origin evaluation).
+    ``data_start`` (v6 history cap) is the first hour a data-poor system would
+    have: foundation-model contexts never reach before it.
     """
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
@@ -235,7 +250,7 @@ def run_experiment(
         )
 
     if not set(modes).issubset(
-        {"weather_time", "weather_time_history", "weather_time_history_weekly"}
+        {"weather_time", "weather_time_history", "weather_time_history_weekly", "calendar_history"}
     ):
         raise ValueError(
             f"Unsupported feature mode: {modes}"
@@ -259,15 +274,6 @@ def run_experiment(
             dataset["weather_columns"],
         )
 
-    # Optional operational test: archived day-ahead weather FORECASTS replace the
-    # observed-weather proxy in every future-weather input of the test origins.
-    # Training and validation keep the observed weather.
-    test_hourly = hourly
-    if dataset.get("weather_forecast_csv"):
-        test_hourly = with_weather_forecasts(hourly, dataset["weather_forecast_csv"],
-                                             dataset["weather_columns"])
-        # recorded in the run manifest through the config (dataset.weather_forecast_csv)
-
     # Build every requested mode's frame once, then use the INTERSECTION of
     # their valid origins as the common index. Different modes trim different
     # rows (weather_time only trims the tail via the target shift;
@@ -289,6 +295,7 @@ def run_experiment(
             config["features"]["rolling_windows"],
             config["features"].get("weekly_lags", [144, 168]),
             config["features"].get("weather_path_stats", False),
+            holidays=config["features"].get("holidays"),
         )
 
     common_index = mode_frames[modes[0]][0].index
@@ -321,6 +328,47 @@ def run_experiment(
         modes,
     )
 
+    # Optional operational test: archived day-ahead weather FORECASTS replace the
+    # observed-weather proxy in every future-weather input of the test origins
+    # (dataset.weather_forecast_csv). v6 adds a training arm
+    # (dataset.train_weather_csv): training and validation inputs use archived
+    # forecasts too, and hours the archive lacks are dropped, never filled.
+    weather = dataset["weather_columns"]
+    test_start = split.test[0]
+    test_end = split.test[-1] + pd.Timedelta(hours=forecast["horizon_hours"])
+    weather_report: dict[str, object] = {}
+    test_hourly = hourly
+    if dataset.get("weather_forecast_csv"):
+        test_hourly, absent = apply_weather_forecasts(hourly, dataset["weather_forecast_csv"], weather)
+        in_test = absent[(absent.index > test_start) & (absent.index <= test_end)]
+        weather_report["test_hours_without_forecast"] = int(in_test.sum())
+        if in_test.any() and dataset.get("weather_forecast_strict", False):
+            raise ValueError(f"{int(in_test.sum())} test-period hours lack an archived forecast")
+    train_hourly = hourly
+    if dataset.get("train_weather_csv"):
+        train_hourly, absent = apply_weather_forecasts(
+            hourly, dataset["train_weather_csv"], weather, fill_missing=False)
+        # the training copy is never read at or after the test start; observed
+        # values there keep the test-completeness checks meaningful
+        after = train_hourly.index >= test_start
+        train_hourly.loc[after, weather] = hourly.loc[after, weather]
+        weather_report["training_hours_without_forecast"] = int(absent[~after].sum())
+    # v6: several test weathers scored with the SAME fitted models (no retraining):
+    # dataset.test_weather_variants = {label: csv}. Each variant's forecasts are
+    # reported under the model name "<model>@<label>".
+    variants: dict[str, pd.DataFrame] = {}
+    for label, path in (dataset.get("test_weather_variants") or {}).items():
+        frame, absent = apply_weather_forecasts(hourly, path, weather)
+        in_test = absent[(absent.index > test_start) & (absent.index <= test_end)]
+        weather_report[f"test_hours_without_forecast@{label}"] = int(in_test.sum())
+        if in_test.any() and dataset.get("weather_forecast_strict", False):
+            raise ValueError(f"{label}: {int(in_test.sum())} test-period hours lack an archived forecast")
+        variants[label] = frame
+    if weather_report:
+        (output / "weather_inputs.json").write_text(json.dumps(weather_report, indent=2))
+    holidays = config["features"].get("holidays")
+    deep_log: list[dict] = []
+
     all_metrics: list[pd.DataFrame] = []
     all_predictions: list[pd.DataFrame] = []
 
@@ -335,15 +383,25 @@ def run_experiment(
             tabular_y,
             split,
         )
+        frame_args = (dataset["target_columns"], weather, mode, forecast["horizon_hours"],
+                      config["features"]["tree_lags"], config["features"]["rolling_windows"],
+                      config["features"].get("weekly_lags", [144, 168]),
+                      config["features"].get("weather_path_stats", False))
+        if train_hourly is not hourly:
+            tx, ty = build_tabular_frame(train_hourly, *frame_args, holidays=holidays)
+            for part in ("train", "validation"):
+                rows = getattr(split, part).intersection(tx.index)
+                tabs[part] = TabularPartition(tx.loc[rows], ty.loc[rows])
+            # the archive may cover less than the declared history: report what was used
+            weather_report[f"train_origins_used@{mode}"] = len(tabs["train"].x)
+            weather_report[f"train_origins_declared@{mode}"] = len(split.train)
         if test_hourly is not hourly:
-            fx, _ = build_tabular_frame(
-                test_hourly, dataset["target_columns"], dataset["weather_columns"], mode,
-                forecast["horizon_hours"], config["features"]["tree_lags"],
-                config["features"]["rolling_windows"],
-                config["features"].get("weekly_lags", [144, 168]),
-                config["features"].get("weather_path_stats", False),
-            )
+            fx, _ = build_tabular_frame(test_hourly, *frame_args, holidays=holidays)
             tabs["test"] = TabularPartition(fx.loc[split.test], tabs["test"].y)
+        variant_tabs = {
+            label: TabularPartition(build_tabular_frame(frame, *frame_args, holidays=holidays)[0]
+                                    .loc[split.test], tabs["test"].y)
+            for label, frame in variants.items()}
 
         if set(models) & DEEP_MODELS:
             sequences = build_sequence_partitions(
@@ -355,13 +413,16 @@ def run_experiment(
                 forecast["lookback_hours"],
                 split,
                 config["features"].get("weekly_lags", [144, 168]),
+                holidays=holidays,
             )
+            seq_args = (dataset["target_columns"], weather, mode, forecast["horizon_hours"],
+                        forecast["lookback_hours"], split,
+                        config["features"].get("weekly_lags", [144, 168]))
+            if train_hourly is not hourly:
+                trained_on = build_sequence_partitions(train_hourly, *seq_args, holidays=holidays)
+                sequences["train"], sequences["validation"] = trained_on["train"], trained_on["validation"]
             if test_hourly is not hourly:
-                sequences["test"] = build_sequence_partitions(
-                    test_hourly, dataset["target_columns"], dataset["weather_columns"], mode,
-                    forecast["horizon_hours"], forecast["lookback_hours"], split,
-                    config["features"].get("weekly_lags", [144, 168]),
-                )["test"]
+                sequences["test"] = build_sequence_partitions(test_hourly, *seq_args, holidays=holidays)["test"]
 
             scaler = SequenceScaler()
             sequences["train"] = scaler.fit_transform(
@@ -373,6 +434,9 @@ def run_experiment(
             sequences["test"] = scaler.transform(
                 sequences["test"]
             )
+            variant_sequences = {
+                label: scaler.transform(build_sequence_partitions(frame, *seq_args, holidays=holidays)["test"])
+                for label, frame in variants.items()}
 
         for model_name in models:
             # Benchmarks and foundation models are scored once, in the
@@ -388,7 +452,10 @@ def run_experiment(
             if model_name in FOUNDATION_MODELS:
                 from .foundation import predict_load
 
-                settings = config.get("foundation", {})
+                settings = dict(config.get("foundation", {}))
+                if settings.get("calendar_covariates"):
+                    settings["holidays"] = holidays
+                settings["context_start"] = data_start
                 validation_pred = predict_load(
                     model_name, hourly, tabs["validation"].x.index,
                     dataset["target_columns"], dataset["weather_columns"],
@@ -400,12 +467,19 @@ def run_experiment(
                     forecast["horizon_hours"], settings,
                     future_frame=test_hourly,
                 )
+                variant_preds = {
+                    label: predict_load(model_name, hourly, tabs["test"].x.index,
+                                        dataset["target_columns"], dataset["weather_columns"],
+                                        forecast["horizon_hours"], settings, future_frame=frame)
+                    for label, frame in variants.items()
+                } if model_name in _COVARIATE_FM else {}
                 validation_y = tabs["validation"].y.to_numpy()
                 test_y = tabs["test"].y.to_numpy()
                 validation_index = tabs["validation"].x.index
                 test_index = tabs["test"].x.index
 
             elif model_name in NAIVE_MODELS:
+                variant_preds = {}          # no weather input: identical under every variant
                 validation_pred = naive_prediction(
                     model_name,
                     hourly,
@@ -436,9 +510,11 @@ def run_experiment(
                     config["models"][model_name],
                     training["seed"],
                 )
-                validation_pred, test_pred = forecaster.fit_predict_lean(
-                    tabs["train"], [tabs["validation"], tabs["test"]]
+                labels = list(variant_tabs)
+                validation_pred, test_pred, *extra = forecaster.fit_predict_lean(
+                    tabs["train"], [tabs["validation"], tabs["test"], *(variant_tabs[k] for k in labels)]
                 )
+                variant_preds = dict(zip(labels, extra))
 
                 validation_y = (
                     tabs["validation"].y.to_numpy()
@@ -461,6 +537,9 @@ def run_experiment(
                     sequences["train"],
                     sequences["validation"],
                 )
+                deep_log.append({"model": model_name, "feature_mode": mode,
+                                 "best_epoch": deep.best_epoch_, "epochs_run": deep.epochs_run_,
+                                 "train_samples": len(sequences["train"].y)})
 
                 validation_pred = scaler.inverse_target(
                     deep.predict(
@@ -472,6 +551,8 @@ def run_experiment(
                         sequences["test"]
                     )
                 )
+                variant_preds = {label: scaler.inverse_target(deep.predict(seq))
+                                 for label, seq in variant_sequences.items()}
                 validation_y = scaler.inverse_target(
                     sequences["validation"].y
                 )
@@ -503,6 +584,11 @@ def run_experiment(
                     forecast["horizon_hours"],
                 )
             )
+            for label, pred in variant_preds.items():
+                name = f"{model_name}@{label}"
+                all_metrics.append(metric_rows(name, mode, "test", test_y, pred, dataset["target_columns"]))
+                all_predictions.append(prediction_rows(name, mode, "test", test_index, test_y, pred,
+                                                       dataset["target_columns"], forecast["horizon_hours"]))
 
     metrics = pd.concat(
         all_metrics,
@@ -517,6 +603,10 @@ def run_experiment(
         output / "metrics.csv",
         index=False,
     )
+    if weather_report:
+        (output / "weather_inputs.json").write_text(json.dumps(weather_report, indent=2))
+    if deep_log:   # v6: best epochs feed the short-history fixed-epoch rule
+        pd.DataFrame(deep_log).to_csv(output / "deep_training.csv", index=False)
     metrics[
         metrics["split"] == "validation"
     ].to_csv(

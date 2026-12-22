@@ -302,8 +302,13 @@ class DeepForecaster:
         best_state = copy.deepcopy(self.model.state_dict())
         best_loss = float("inf")
         waiting = 0
+        # v6: recorded so the short-history rule can fix the epoch count to the
+        # median best epoch of the full-history runs (see PROTOCOL.md).
+        self.best_epoch_ = 0
+        self.epochs_run_ = 0
 
-        for _ in range(self.training["epochs"]):
+        for epoch in range(1, self.training["epochs"] + 1):
+            self.epochs_run_ = epoch
             self.model.train()
             for batch_x, batch_y in train_loader:
                 optimizer.zero_grad()
@@ -333,6 +338,7 @@ class DeepForecaster:
                 best_state = copy.deepcopy(
                     self.model.state_dict()
                 )
+                self.best_epoch_ = epoch
                 waiting = 0
             else:
                 waiting += 1
@@ -340,7 +346,10 @@ class DeepForecaster:
             if waiting >= self.training["early_stopping_patience"]:
                 break
 
-        self.model.load_state_dict(best_state)
+        # ``restore_best: false`` (short-history rule) keeps the final weights of
+        # a fixed number of epochs instead of selecting them on validation loss.
+        if self.training.get("restore_best", True):
+            self.model.load_state_dict(best_state)
         return self
 
     def predict(

@@ -11,6 +11,14 @@ windows with an expanding training set:
 
 Every fold keeps the H-hour embargo between partitions, so no target used for
 fitting overlaps a validation or test target.
+
+v6 history cap (``rolling.history_days`` or ``--history-days``): the system is
+treated as having data only from ``test_start - history_days``. Training origins
+start late enough that every lag, rolling mean and lookback stays inside that
+history; foundation-model contexts are cut at the same point. Histories shorter
+than ``short_history_days`` (default 90) use the last quarter of the history for
+validation and, for deep models, a fixed epoch count without validation-based
+weight selection (``training.short_history_epochs``), as fixed in PROTOCOL.md.
 """
 
 from __future__ import annotations
@@ -23,12 +31,18 @@ from .contracts import Split
 from .experiment import run_experiment
 
 
-def make_fold_builder(test_start: pd.Timestamp, window_days: int, validation_days: int):
+def make_fold_builder(test_start: pd.Timestamp, window_days: int, validation_days: float,
+                      data_start: pd.Timestamp | None = None, lookback_hours: int = 0):
+    """Fold with an H-hour embargo; with ``data_start`` (history cap) the first
+    training origin is ``data_start + lookback_hours`` so no input reaches
+    before the declared history."""
     def build(index: pd.DatetimeIndex, horizon: int) -> Split:
         h = pd.Timedelta(hours=horizon)
         test_end = test_start + pd.Timedelta(days=window_days)
         validation_start = test_start - pd.Timedelta(days=validation_days)
         train = index[index < validation_start - h]
+        if data_start is not None:
+            train = train[train >= data_start + pd.Timedelta(hours=lookback_hours)]
         validation = index[(index >= validation_start) & (index < test_start - h)]
         test = index[(index >= test_start) & (index < test_end)]
         if min(len(train), len(validation), len(test)) == 0:
@@ -38,23 +52,66 @@ def make_fold_builder(test_start: pd.Timestamp, window_days: int, validation_day
     return build
 
 
+def input_lookback_hours(config: dict, modes: list[str]) -> int:
+    """Hours of data before an origin that its inputs can reach (lags, rolling
+    means, sequence lookback, weekly lags)."""
+    features, forecast = config["features"], config["forecast"]
+    reach = [max(features["tree_lags"]), max(features["rolling_windows"]) - 1,
+             forecast["lookback_hours"] - 1]
+    if "weather_time_history_weekly" in modes:
+        reach.append(max(features.get("weekly_lags", [144, 168])) + forecast["lookback_hours"] - 1)
+    return int(max(reach))
+
+
+def fold_settings(config: dict, start: pd.Timestamp, modes: list[str]):
+    """Validation length, data start and training overrides of one fold."""
+    rolling = config["rolling"]
+    history = rolling.get("history_days")
+    if history is None:
+        return config, float(rolling["validation_days"]), None, 0
+    data_start = start - pd.Timedelta(days=history)
+    if history >= rolling.get("short_history_days", 90):
+        return config, float(rolling["validation_days"]), data_start, input_lookback_hours(config, modes)
+    fold_config = yaml_copy(config)
+    training = fold_config["training"]
+    if training.get("short_history_epochs") is None:
+        raise ValueError("training.short_history_epochs is required for histories under "
+                         f"{rolling.get('short_history_days', 90)} days (see PROTOCOL.md)")
+    training["epochs"] = int(training["short_history_epochs"])
+    training["early_stopping_patience"] = training["epochs"] + 1
+    training["restore_best"] = False
+    return fold_config, history / 4.0, data_start, input_lookback_hours(config, modes)
+
+
+def yaml_copy(config: dict) -> dict:
+    import copy
+
+    return copy.deepcopy(config)
+
+
 def run_rolling(config: dict, models: list[str], modes: list[str], output: str | Path,
                 epochs_override: int | None = None) -> pd.DataFrame:
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     rolling = config["rolling"]
-    starts = pd.date_range(rolling["first_test_start"], rolling["last_test_start"],
-                           freq=f"{rolling['window_days']}D")
+    if rolling.get("test_starts"):            # v6: an explicit list of window starts
+        starts = pd.DatetimeIndex(pd.to_datetime(rolling["test_starts"]))
+    else:
+        starts = pd.date_range(rolling["first_test_start"], rolling["last_test_start"],
+                               freq=f"{rolling['window_days']}D")
     all_metrics, fold_predictions = [], []
     for fold, start in enumerate(starts):
         fold_dir = output / f"fold_{fold:02d}_{start.date()}"
         if (fold_dir / "metrics.csv").exists():
             metrics = pd.read_csv(fold_dir / "metrics.csv")
         else:
+            fold_config, validation_days, data_start, lookback = fold_settings(config, start, modes)
             metrics, _ = run_experiment(
-                config, models, modes, fold_dir, epochs_override,
-                split_builder=make_fold_builder(start, rolling["window_days"], rolling["validation_days"]),
+                fold_config, models, modes, fold_dir, epochs_override,
+                split_builder=make_fold_builder(start, rolling["window_days"], validation_days,
+                                                data_start, lookback),
                 save_figures=False,
+                data_start=data_start,
             )
         metrics = metrics[metrics["split"] == "test"].copy()
         metrics.insert(0, "fold", fold)

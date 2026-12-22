@@ -23,6 +23,17 @@ Information sets
                     at the 10:00 gate of D-1, i.e. D-2, D-7 and the D-1 hours
                     ending by 09:00 (``GATE_HOURS``).
 
+v6 additions
+------------
+* ``dataset.weather_forecast`` (ISO-NE): archived system-level weather forecasts
+  replace the observed day-D weather proxy, on the test days only
+  (``scope: test``, models calibrated on observed weather) or everywhere the
+  archive reaches (``scope: all``, days without a forecast are dropped). Past
+  covariates of Chronos-2 stay observed.
+* ``lear_ensemble``: LEAR averaged over several calibration windows, each
+  recalibrated every ``recalibration_days`` (Lago et al. 2021; Lipiecki & Weron 2026).
+* ``features.holidays``: a holiday dummy for day D (known in advance).
+
 Availability gate
 -----------------
 Bids for day D are submitted at about 10:00 on D-1. An observed (not
@@ -54,7 +65,7 @@ PRICE_LAGS = (1, 2, 3, 7)
 EXOGENOUS_LAGS = (0, 1, 7)
 INFORMATION_SETS = ("price_only", "price_exogenous")
 GATE_HOURS = 9          # D-1 hours 00-08 (hour-ending 01-09) are observed by the 10:00 gate
-PRICE_MODELS = ("naive", "lear", "hist_gradient_boosting", "extra_trees")
+PRICE_MODELS = ("naive", "lear", "lear_ensemble", "hist_gradient_boosting", "extra_trees")
 
 
 # --------------------------------------------------------------------------
@@ -68,6 +79,9 @@ class PriceData:
     description: dict[str, str]
     partial_d1_hours: dict[str, int] = field(default_factory=dict)
     past_delay_hours: dict[str, int] = field(default_factory=dict)
+    # v6: hourly frame (same index) whose columns replace the day-D (lag 0)
+    # values of the matching exogenous series, e.g. archived weather forecasts
+    future_override: pd.DataFrame | None = None
 
 
 def load_epftoolbox_csv(path: str | Path) -> PriceData:
@@ -98,7 +112,21 @@ def load_long_price_csv(path: str | Path, series: str) -> PriceData:
     return PriceData(frame.rename(columns={"y": "Price"}).astype(float), {}, {})
 
 
-def load_isone_price(paths: list[str | Path]) -> PriceData:
+def _forecast_on_market_clock(path: str | Path, index: pd.DatetimeIndex,
+                              columns: list[str]) -> pd.DataFrame:
+    """Archived forecasts (``ts`` on the fixed UTC-05:00 clock of the load files)
+    moved to the 24-hour local market-day clock of the price data."""
+    fc = pd.read_csv(path, parse_dates=["ts"])
+    missing = sorted(set(columns) - set(fc.columns))
+    if missing:
+        raise ValueError(f"weather forecast file lacks columns: {missing}")
+    utc = (fc["ts"] + pd.Timedelta(hours=5)).dt.tz_localize("UTC")
+    fc["ts"] = utc.dt.tz_convert("America/New_York").dt.tz_localize(None)
+    local = fc.groupby("ts")[columns].mean()                 # the repeated autumn hour
+    return local.reindex(index).interpolate(limit=2, limit_area="inside")
+
+
+def load_isone_price(paths: list[str | Path], weather_forecast: dict | None = None) -> PriceData:
     """ISO-NE system (ISO NE CA) DA LMP on a 24-hour local market-day clock.
 
     Day-ahead auctions are cleared per local market day, so price days are
@@ -125,6 +153,23 @@ def load_isone_price(paths: list[str | Path]) -> PriceData:
     filled = int(len(full.difference(hourly.index)))       # missing spring hours
     hourly = hourly.reindex(full).interpolate(limit=2).rename(columns={"DA_LMP": "Price"})
     hourly.index.name = "ts"
+    override = None
+    if weather_forecast:
+        weather = ["Dry_Bulb", "Dew_Point"]
+        fc = _forecast_on_market_clock(weather_forecast["csv"], hourly.index, weather)
+        scope = weather_forecast.get("scope", "test")
+        if scope == "test":
+            start = pd.Timestamp(weather_forecast["test_start"])
+            override = hourly[weather].copy()
+            later = override.index >= start
+            gaps = fc.loc[later].isna().any(axis=1)
+            if gaps.any():
+                raise ValueError(f"{int(gaps.sum())} test hours lack an archived weather forecast")
+            override.loc[later] = fc.loc[later]
+        elif scope == "all":
+            override = fc            # NaN where the archive ends: those days are dropped
+        else:
+            raise ValueError(f"Unknown weather_forecast scope: {scope}")
     return PriceData(
         hourly,
         {"Dry_Bulb": (0,), "Dew_Point": (0,), "RT_Demand": (2, 7)},
@@ -137,10 +182,11 @@ def load_isone_price(paths: list[str | Path]) -> PriceData:
         partial_d1_hours={"RT_Demand": GATE_HOURS},
         # newest past-covariate value = D-1 hour-ending 09:00 (index 8): delay 23 - 8 = 15 h
         past_delay_hours={"RT_Demand": 24 - GATE_HOURS},
+        future_override=override,
     )
 
 
-def load_price_data(dataset: dict, root: Path) -> PriceData:
+def load_price_data(dataset: dict, root: Path, test_start: str | None = None) -> PriceData:
     fmt = dataset["format"]
     resolve = lambda p: Path(p) if Path(p).is_absolute() else root / p  # noqa: E731
     if fmt == "epftoolbox":
@@ -148,7 +194,11 @@ def load_price_data(dataset: dict, root: Path) -> PriceData:
     if fmt == "long_price":
         return load_long_price_csv(resolve(dataset["path"]), dataset["series"])
     if fmt == "isone_price":
-        return load_isone_price([resolve(p) for p in dataset["paths"]])
+        forecast = dataset.get("weather_forecast")
+        if forecast:
+            forecast = {**forecast, "csv": resolve(forecast["csv"]),
+                        "test_start": forecast.get("test_start", test_start)}
+        return load_isone_price([resolve(p) for p in dataset["paths"]], forecast)
     raise ValueError(f"Unknown price dataset format: {fmt}")
 
 
@@ -165,8 +215,13 @@ def daily_matrix(series: pd.Series) -> pd.DataFrame:
     return matrix.loc[complete]
 
 
-def build_design(data: PriceData, information_set: str) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Return (X, Y) indexed by delivery day D. Every column is known on D-1."""
+def build_design(data: PriceData, information_set: str,
+                 holidays: dict | None = None) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Return (X, Y) indexed by delivery day D. Every column is known on D-1.
+
+    Day-D (lag 0) values of a series listed in ``data.future_override`` come
+    from that frame (archived forecasts); every other lag stays observed.
+    """
     if information_set not in INFORMATION_SETS:
         raise ValueError(f"Unknown information set: {information_set}")
     price = daily_matrix(data.hourly["Price"])
@@ -180,8 +235,11 @@ def build_design(data: PriceData, information_set: str) -> tuple[pd.DataFrame, p
     if information_set == "price_exogenous":
         for column, lags in data.exogenous_lags.items():
             matrix = daily_matrix(data.hourly[column]).reindex(days)
+            override = data.future_override
+            ahead = (daily_matrix(override[column]).reindex(days)
+                     if override is not None and column in override else matrix)
             for lag in lags:
-                shifted = matrix.shift(lag)
+                shifted = ahead.copy() if lag == 0 else matrix.shift(lag)
                 shifted.columns = [f"{column}_d{lag}_h{h}" for h in range(24)]
                 blocks.append(shifted)
             known = data.partial_d1_hours.get(column, 0)
@@ -190,6 +248,11 @@ def build_design(data: PriceData, information_set: str) -> tuple[pd.DataFrame, p
                 partial.columns = [f"{column}_d1_h{h}" for h in range(known)]
                 blocks.append(partial)
     dow = pd.get_dummies(pd.Series(days.dayofweek, index=days), prefix="dow").astype(float)
+    if holidays:
+        from .features import holiday_features
+
+        flags = holiday_features(days, holidays).add_prefix("hol_")
+        blocks.append(flags)
     x = pd.concat([*blocks, dow], axis=1)
     y = price.copy()
     y.columns = [f"h{h}" for h in range(24)]
@@ -229,7 +292,7 @@ def _fit_predict(model: str, x_train, y_train, x_test, params: dict, seed: int) 
     y_scaler = AsinhScaler().fit(y_train)
     xt, xs = x_scaler.transform(x_train), x_scaler.transform(x_test)
     yt = y_scaler.transform(y_train)
-    dummies = np.array([c.startswith("dow_") for c in params["_columns"]])
+    dummies = np.array([c.startswith(("dow_", "hol_")) for c in params["_columns"]])
     # day-of-week dummies are left untransformed
     xt[:, dummies], xs[:, dummies] = x_train[:, dummies], x_test[:, dummies]
     out = np.zeros((len(x_test), 24))
@@ -292,6 +355,36 @@ def rolling_forecast(
     return pd.concat(predictions)
 
 
+def lear_ensemble_forecast(x: pd.DataFrame, y: pd.DataFrame, test_days: pd.DatetimeIndex,
+                           config: dict, seed: int, cache_dir: Path, cache_key: str) -> pd.DataFrame:
+    """Equal-weight average of LEAR forecasts from several calibration windows.
+
+    ``config["lear_ensemble"]`` = ``{"windows": [56, 84, 364, 728],
+    "recalibration_days": 1}``. Each member uses only the ``w`` days before the
+    block it forecasts (``rolling_forecast``), so no member sees day D. A window
+    longer than the available history uses all of it. Members are cached.
+    """
+    settings = config.get("lear_ensemble", {})
+    windows = settings.get("windows", [56, 84, 364, 728])
+    every = int(settings.get("recalibration_days", 1))
+    members = []
+    for window in windows:
+        cache = cache_dir / f"lear_w{window}__{cache_key}.csv"
+        if cache.exists():
+            member = pd.read_csv(cache, index_col=0, parse_dates=True)
+            member.columns = y.columns
+        else:
+            member = rolling_forecast(x, y, test_days, "lear", int(window), every,
+                                      config.get("models", {}), seed)
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            member.to_csv(cache)
+        members.append(member)
+    common = members[0].index
+    for member in members[1:]:
+        common = common.intersection(member.index)
+    return sum(m.loc[common] for m in members) / len(members)
+
+
 # --------------------------------------------------------------------------
 # Metrics and the multivariate Diebold-Mariano test (Ziel & Weron 2018), as
 # implemented in epftoolbox: per-day loss = ||error vector||_1, one-sided.
@@ -310,8 +403,9 @@ def price_metrics(actual: pd.DataFrame, predicted: pd.DataFrame, naive: pd.DataF
 def run_price_experiment(config: dict, models: list[str], information_sets: list[str], output: Path,
                          root: Path) -> pd.DataFrame:
     output.mkdir(parents=True, exist_ok=True)
-    data = load_price_data(config["dataset"], root)
     test_cfg = config["test"]
+    data = load_price_data(config["dataset"], root, test_cfg["start"])
+    holidays = config.get("features", {}).get("holidays")
     seed = config.get("seed", 42)
     # cached forecasts are only reused for an identical configuration and input declaration
     run_key = hashlib.sha256(json.dumps(
@@ -323,7 +417,7 @@ def run_price_experiment(config: dict, models: list[str], information_sets: list
         if info == "price_exogenous" and not data.exogenous_lags:
             print(f"[skip] {info}: dataset has no exogenous inputs")
             continue
-        x, y = build_design(data, info)
+        x, y = build_design(data, info, holidays)
         test_days = y.index[(y.index >= test_cfg["start"]) & (y.index <= test_cfg["end"])]
         naive = rolling_forecast(x, y, test_days, "naive", None, 1, {}, seed)
         for model in models:
@@ -340,10 +434,19 @@ def run_price_experiment(config: dict, models: list[str], information_sets: list
             elif model in FOUNDATION_MODELS:
                 if info == "price_exogenous" and model not in COVARIATE_MODELS:
                     continue
+                settings = dict(config.get("foundation", {}))
+                settings["future_override"] = data.future_override
+                if data.future_override is not None and data.partial_d1_hours:
+                    settings["override_past_hours"] = 24 - GATE_HOURS
+                if settings.get("calendar_covariates"):
+                    settings["holidays"] = holidays
                 values = predict_price_days(model, data.hourly, test_days, data.exogenous_lags,
-                                            info == "price_exogenous", config.get("foundation", {}),
+                                            info == "price_exogenous", settings,
                                             data.past_delay_hours)
                 forecast = pd.DataFrame(values, index=test_days, columns=y.columns)
+            elif model == "lear_ensemble":
+                forecast = lear_ensemble_forecast(x, y, test_days, config, seed,
+                                                  output / "forecasts", f"{info}__{run_key}")
             else:
                 every = config.get("recalibration_days", 7)
                 if isinstance(every, dict):  # per-model recalibration frequency

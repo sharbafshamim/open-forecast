@@ -64,8 +64,9 @@ def daily_sums(predictions: pd.DataFrame) -> pd.DataFrame:
                          "load": predictions["actual"].groupby(day).sum()})
 
 
-def load_cells(manifest: pd.DataFrame, root: Path,
-               origin_hours: list[int] | None = None) -> tuple[pd.DataFrame, dict[int, pd.DataFrame]]:
+def load_cells(manifest: pd.DataFrame, root: Path, origin_hours: list[int] | None = None,
+               test_starts: list[str] | None = None,
+               window_days: int = 28) -> tuple[pd.DataFrame, dict[int, pd.DataFrame]]:
     """Daily sums per manifest row; LSTM seeds of one cell are averaged.
 
     ``origin_hours`` keeps only forecasts issued at those hours, so cells scored
@@ -78,6 +79,12 @@ def load_cells(manifest: pd.DataFrame, root: Path,
         frame = frame[(frame["model"] == row["model"]) & (frame["feature_mode"] == row["feature_mode"])]
         if origin_hours is not None:
             frame = frame[pd.to_datetime(frame["forecast_origin"]).dt.hour.isin(origin_hours)]
+        if test_starts is not None:           # keep only these 28-day windows
+            origin = pd.to_datetime(frame["forecast_origin"])
+            keep = pd.Series(False, index=frame.index)
+            for start in pd.to_datetime(test_starts):
+                keep |= (origin >= start) & (origin < start + pd.Timedelta(days=window_days))
+            frame = frame[keep]
         if frame.empty:
             raise ValueError(f"no predictions for {row['model']} / {row['feature_mode']} in {path}")
         key = set(zip(frame["forecast_origin"], frame["zone"]))
@@ -86,14 +93,18 @@ def load_cells(manifest: pd.DataFrame, root: Path,
         elif key != origins:
             raise ValueError(f"cell {i} is scored on different origins than the first cell")
         sums[i] = daily_sums(frame)
-    cell_cols = ["model", "train_weather", "test_weather", "history_days"]
+    # ``label`` (if present) names the model; ``model`` is its name in the prediction
+    # file, which carries the test-weather suffix (e.g. hist_gradient_boosting@lead2)
+    manifest = manifest.assign(model_label=manifest["label"] if "label" in manifest else manifest["model"])
+    cell_cols = ["model_label", "train_weather", "test_weather", "history_days"]
     groups = manifest.groupby(cell_cols, sort=False).groups
     cells, cell_sums = [], {}
     for j, (key, rows) in enumerate(groups.items()):
         cell_sums[j] = sum(sums[r] for r in rows) / len(rows)      # mean over seeds
         cells.append(dict(zip(cell_cols, key), weather_mae=float(manifest.loc[rows, "weather_mae"].mean()),
                           seeds=len(rows)))
-    return pd.DataFrame(cells), cell_sums
+    cells = pd.DataFrame(cells).rename(columns={"model_label": "model"})
+    return cells, cell_sums
 
 
 def scores(cell_sums: dict[int, pd.DataFrame], weights: np.ndarray | None = None) -> pd.DataFrame:
@@ -206,13 +217,14 @@ def main() -> None:
     parser.add_argument("--resamples", type=int, default=RESAMPLES)
     parser.add_argument("--origin-hours", type=int, nargs="+",
                         help="keep only forecasts issued at these hours (e.g. 9 21)")
+    parser.add_argument("--test-starts", nargs="+", help="keep only these 28-day test windows")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--predict", type=Path,
                         help="RQ5 test cells: history_days, weather_mae, model, observed_gap (nRMSE points)")
     args = parser.parse_args()
 
     manifest = pd.read_csv(args.manifest)
-    cells, cell_sums = load_cells(manifest, args.manifest.parent, args.origin_hours)
+    cells, cell_sums = load_cells(manifest, args.manifest.parent, args.origin_hours, args.test_starts)
     point = scores(cell_sums)
     cells = cells.join(point)
     args.out.mkdir(parents=True, exist_ok=True)

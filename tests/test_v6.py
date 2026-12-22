@@ -321,3 +321,14 @@ def test_weather_error_scores_only_the_hours_that_enter_the_test():
     assert dry["mae"] == pytest.approx(2.0) and dry["bias"] == pytest.approx(2.0)
     assert dry["coverage"] == pytest.approx(1 - 10 / len(hours))
     assert weather_error.summary(table)["weather_mae"] == pytest.approx(2.0)
+
+
+def test_lear_fits_windows_shorter_than_its_feature_count():
+    from open_forecast.price import _fit_predict
+
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(40, 120))
+    y = rng.normal(size=(40, 24))
+    columns = [f"f{i}" for i in range(116)] + [f"dow_{d}" for d in range(4)]
+    out = _fit_predict("lear", x, y, x[:2], {"_columns": columns}, 0)   # 40 days, 120 features
+    assert out.shape == (2, 24) and np.isfinite(out).all()

@@ -300,7 +300,13 @@ def _fit_predict(model: str, x_train, y_train, x_test, params: dict, seed: int) 
         if model == "lear":
             # LassoLarsIC picks alpha by AIC; the final fit uses coordinate-descent
             # Lasso with that alpha, as in the epftoolbox reference implementation.
-            alpha = LassoLarsIC(criterion="aic", max_iter=2500).fit(xt, yt[:, hour]).alpha_
+            # With fewer calibration days than features (the 56- and 84-day windows
+            # of the LEAR ensemble), scikit-learn >= 1.1 needs a noise-variance
+            # estimate; var(y) is what earlier versions, and so epftoolbox, used.
+            # Longer windows keep the default, so v5 results are unchanged.
+            noise = float(np.var(yt[:, hour])) if len(xt) <= xt.shape[1] + 1 else None
+            alpha = LassoLarsIC(criterion="aic", max_iter=2500,
+                                noise_variance=noise).fit(xt, yt[:, hour]).alpha_
             estimator = Lasso(alpha=alpha, max_iter=5000)
         elif model == "hist_gradient_boosting":
             estimator = HistGradientBoostingRegressor(**params.get("hgb", {}), random_state=seed)

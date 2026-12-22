@@ -65,13 +65,22 @@ Fitted on nRMSE (%) of the 2025 cells, trained on observed weather:
 
 | ID | Decision | If yes | If no |
 | --- | --- | --- | --- |
-| D1 | Dew point archived for 2023? | Full forecast-training arm | Forecast arm trains only on archived hours (expected from January 2024); arms are compared at equal effective history using `train_origins_used` in `weather_inputs.json`, or temperature only in every arm if that leaves under 6 months |
+| D1 | Dew point archived for 2023? | (resolved, no) | Open-Meteo GFS archive, checked 2026-12-21: dew point at leads 1-3 from 2024-01-20, temperature from 2021. The forecast-training arm trains on hours from 2024-01-20 only; every history up to 365 days is covered except the January window (346 days). Arms are compared at equal effective history (`train_origins_used`). |
 | D2 | Lead 1 published before every origin it serves? | (resolved, no) | Lead 1 is an optimistic sensitivity: runs publish 4-6 h after initialisation, so the last ~6 h of a 24-h horizon use an unpublished run. The Single Runs API, which could replay exact runs, archives GFS only from April 2026 |
 | D3 | Full 2026 SMD year published at the freeze? | Full-year holdout | Published months, listed here before opening: **TO FILL** |
 | D4 | LSTM grid fits the time budget? | 3 seeds, 6 windows | 2 seeds or windows Jan, Apr, Jul, Oct |
 | D5 | Checkpoint released before 2026-01-01? | In the holdout | 2025 only |
 | D6 | Chronos-2's price advantage survives B1-B2? | Report what remains and its decomposition | Report it as baseline- and proxy-dependent |
 | D7 | Break-even within 730 days? | Report it with CI | "No break-even within 730 days"; extend to the history available for late-2025 windows |
+
+## Phase 0 record (2026-12-21)
+
+* Data: SMD workbooks 2023 and 2024 identical to v5 (SHA-256 db787a1a..., 977d9677...). 2025 was republished by
+  ISO-NE on 2026-11-20 (SHA-256 d9c8d510...); against the v5 file, load differs by at most 0.1 MW and prices not at
+  all, so v5 and v6 results are comparable.
+* Weather error over the 2025 test hours (mean over zones of dry-bulb MAE, degF): lead 0 1.50, lead 1 2.88,
+  lead 2 3.27, lead 3 3.49. Lead 0 (station/source mismatch alone) is 46% of the lead-2 error. Load-weighted system
+  series vs SMD system weather (lead 2): MAE 2.40 degF, correlation 0.988.
 
 ## Freeze record
 

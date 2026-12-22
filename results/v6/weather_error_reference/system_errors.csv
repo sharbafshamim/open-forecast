@@ -1,0 +1,3 @@
+column,coverage,mae,bias,rmse,corr,test_weather
+Dry_Bulb,0.999,2.402,-0.988,3.052,0.988,lead2
+Dew_Point,0.999,2.681,0.311,3.529,0.986,lead2

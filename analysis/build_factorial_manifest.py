@@ -64,7 +64,8 @@ def main() -> None:
                              f"{base}:{cell.feature_mode}" in args.references
                     if not wanted or weather not in mae:
                         continue
-                    label = base if base in args.trained else f"{base}:{cell.feature_mode}"
+                    is_main = base in args.trained and cell.feature_mode == args.trained_mode
+                    label = base if is_main else f"{base}:{cell.feature_mode}"
                     rows.append({"path": str(path), "model": cell.model, "label": label,
                                  "feature_mode": cell.feature_mode, "history_days": int(history),
                                  "train_weather": arm, "test_weather": weather, "weather_mae": mae[weather],

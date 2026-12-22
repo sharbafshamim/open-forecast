@@ -1,0 +1,17 @@
+model,train_weather,test_weather,versus,median_difference_days,ci_lo,ci_hi,share_censored
+hist_gradient_boosting,forecast,lead0,observed,0.0,-365.0,0.0,0.876
+hist_gradient_boosting,forecast,lead2,observed,-365.0,-366.0,0.0,0.87
+hist_gradient_boosting,forecast,noise5,observed,-366.0,-701.0,0.0,0.87
+hist_gradient_boosting,forecast,noise7,observed,-701.0,-701.0,0.0,0.87
+hist_gradient_boosting,observed,lead0,observed,0.0,0.0,365.0,0.066
+hist_gradient_boosting,observed,lead2,observed,0.0,-365.0,365.0,0.046
+hist_gradient_boosting,observed,noise5,observed,0.0,-700.0,0.0,0.04
+hist_gradient_boosting,observed,noise7,observed,-335.0,-700.0,0.0,0.04
+hist_gradient_boosting:calendar_history,forecast,lead0,observed,0.0,0.0,0.0,1.0
+hist_gradient_boosting:calendar_history,forecast,lead2,observed,0.0,0.0,0.0,1.0
+hist_gradient_boosting:calendar_history,forecast,noise5,observed,0.0,-366.0,0.0,1.0
+hist_gradient_boosting:calendar_history,forecast,noise7,observed,-366.0,-701.0,-366.0,1.0
+hist_gradient_boosting:calendar_history,observed,lead0,observed,0.0,0.0,0.0,1.0
+hist_gradient_boosting:calendar_history,observed,lead2,observed,0.0,0.0,0.0,1.0
+hist_gradient_boosting:calendar_history,observed,noise5,observed,0.0,-366.0,0.0,1.0
+hist_gradient_boosting:calendar_history,observed,noise7,observed,-366.0,-701.0,-366.0,1.0

@@ -82,6 +82,30 @@ Fitted on nRMSE (%) of the 2025 cells, trained on observed weather:
   lead 2 3.27, lead 3 3.49. Lead 0 (station/source mismatch alone) is 46% of the lead-2 error. Load-weighted system
   series vs SMD system weather (lead 2): MAE 2.40 degF, correlation 0.988.
 
+## Amendments after the 2025 runs (2026-12-22/23, before any 2026 data was loaded)
+
+These changes were made after looking at 2025 results, so every 2025 finding that depends on them is
+exploratory. They are fixed here, before the freeze, for the confirmatory 2026 test.
+
+1. **Compute (D4 applied).** Chronos-2 costs ~0.6 s per forecast on the 2-CPU workspace, so all foundation-model
+   cells are scored at origins 09:00 and 21:00 only (`configs/isone_factorial_fm.yaml`); every comparison uses
+   these origins (`breakeven.py --origin-hours 9 21`). On the v5 forecasts this subsample keeps the ranking of
+   the full evaluation. The LSTM runs 2 seeds on 4 windows (Jan, May, Jul, Nov).
+2. **Weather axis.** Real leads span only 1.5-3.4 degF, so two synthetic AR(1) noise levels (5 and 7 degF,
+   `analysis/make_noisy_weather.py`) were added, labelled synthetic throughout.
+3. **RQ5 replaced.** The power-law curve assumes error falls with history; it does not (3-6 months of history is
+   worse than 2 weeks for both trained families). The share of test load outside the training range explains the
+   per-window gap (R^2 0.56; log history 0.11), but uses future load, so it is explanatory only. The confirmatory
+   hypothesis replacing H6 is an ex-ante rule:
+   * **H6' (ex-ante model choice).** Per origin and zone, use the zero-shot model if the target month does not
+     occur in the training data or the lead-2 forecast temperature at the target hour lies outside the training
+     temperature range; otherwise use the trained model. On 2026 the rule must have RMSE no higher than the
+     better of the two models in at least 10 of the 12 history x weather cells (gradient boosting and LSTM
+     separately), and lower than the worse of the two in all 12.
+   * Weather error w in any rule is the forecast product's historical mean error, never the realized error.
+4. **RQ3 primary test.** With RQ5 replaced, RQ3 is tested on the grid: gap at each history under observed vs
+   lead-2 and noise weather, with block-bootstrap CIs.
+
 ## Freeze record
 
 * Tag: `v6.0-protocol` - **TO FILL** (commit hash)

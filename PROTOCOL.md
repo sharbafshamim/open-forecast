@@ -240,3 +240,8 @@ days, was run to check the loader: 94,481 kW mean RMSE).
 * **Caveat.** GEFCom2012 is public since 2012 and may be in the pretraining data of Chronos-2 or TimesFM-2.5
   (checked and reported with the results). Contamination would favour the zero-shot models in G1, G2 and G4;
   G3 compares trained models only and is unaffected.
+* **Contamination, checked 2026-12-23 (before any GEFCom2012 comparison).** GEF12 (20 hourly series, 788,280
+  observations, i.e. exactly these 20 zones x 39,414 hours) is in the GIFT-Eval pretraining corpus, which
+  Chronos-2 used. G1, G2 and G4 on GEFCom2012 are therefore not a clean test for Chronos-2 and are reported as
+  such; G3 is the generalization test. A system absent from all pretraining corpora (for example an EIA-930
+  balancing area with 2026 test windows, after Chronos-2's release) would be the clean test.

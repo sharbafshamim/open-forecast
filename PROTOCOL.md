@@ -165,3 +165,11 @@ pooled over windows, zones and the common origins 09:00 and 21:00; CIs are the 7
 
 Everything else on 2026 (other cells and models, the forecast-training arm, TimesFM-2.5, Chronos-Bolt) is
 exploratory. The synthetic-noise arms are not run on 2026.
+
+## Deviations after the freeze
+
+1. **2026-12-23, scoring infrastructure only.** The weather API's daily request limit blocked the 2026 lead-2
+   fetch for a day. So that the LSTM need not wait, `training.cache_deep_models` (new) saves each fitted LSTM in
+   its fold folder; the LSTM is trained now with observed test weather and, once the forecasts arrive, the
+   same saved models are re-loaded to score lead 2. Training, data, models and claims are unchanged; a check on
+   a 2025 window gave identical forecasts from the fresh and the re-loaded model (5,376 of 5,376).

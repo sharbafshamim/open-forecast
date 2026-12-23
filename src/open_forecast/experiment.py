@@ -528,15 +528,29 @@ def run_experiment(
             else:
                 # Sequence and tabular origins are intentionally intersected,
                 # preserving identical split semantics across model families.
-                deep = _models.DeepForecaster(
-                    model_name,
-                    config["models"][model_name],
-                    training,
-                    training["seed"],
-                ).fit(
-                    sequences["train"],
-                    sequences["validation"],
-                )
+                # v6: with training.cache_deep_models the fitted model is saved in the
+                # fold folder and reused when the fold is re-run (for example to score
+                # a test weather that was not available when the model was trained).
+                # Scoring only: training is untouched, so cached and fresh runs agree.
+                cache = Path(output) / f"model_{model_name}_{mode}.pt"
+                if training.get("cache_deep_models") and cache.exists():
+                    import torch
+
+                    deep = torch.load(cache, weights_only=False)
+                else:
+                    deep = _models.DeepForecaster(
+                        model_name,
+                        config["models"][model_name],
+                        training,
+                        training["seed"],
+                    ).fit(
+                        sequences["train"],
+                        sequences["validation"],
+                    )
+                    if training.get("cache_deep_models"):
+                        import torch
+
+                        torch.save(deep, cache)
                 deep_log.append({"model": model_name, "feature_mode": mode,
                                  "best_epoch": deep.best_epoch_, "epochs_run": deep.epochs_run_,
                                  "train_samples": len(sequences["train"].y)})

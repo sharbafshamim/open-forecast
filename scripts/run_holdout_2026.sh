@@ -19,12 +19,23 @@ VARIANTS="lead2=$HX/weather_forecasts_previous_day2.csv"
 HISTORIES="730 365 182 91 30 14"
 
 case "$1" in
+lstm-observed)   # before the forecasts exist: train and save the LSTMs (PROTOCOL, deviation 1)
+  for h in $HISTORIES; do
+    $CLI rolling --config configs/isone_holdout2026_lstm.yaml --history-days $h --seeds 42 43 \
+      --models lstm --modes weather_time_history --output $OUT/h${h}_train-observed/lstm
+  done
+  ;;
+lstm-rescore)    # after the forecasts exist: re-open each fold and score lead 2 with the saved models
+  for d in $OUT/h*_train-observed/lstm/seed_*/fold_*; do
+    [ -f $d/model_lstm_weather_time_history.pt ] && ! zgrep -q "lstm@lead2" $d/test_predictions.csv.gz && rm -f $d/metrics.csv
+  done
+  ;;
 data)
   [ -f $WX/2026_smd_hourly.xlsx ] || curl -fsSL -o $WX/2026_smd_hourly.xlsx \
     https://www.iso-ne.com/static-assets/documents/100032/2026_smd_hourly.xlsx
   sha256sum $WX/2026_smd_hourly.xlsx
   python analysis/holdout_months.py $WX/2026_smd_hourly.xlsx --out $OUT/months.json
-  python scripts/fetch_weather_forecasts.py --lead 2 --start 2023-01-01 --end 2026-12-31 \
+  python scripts/fetch_weather_forecasts.py --lead 2 --start 2023-01-01 --end 2026-12-01 \
     --system-weights-from $WX/2023_smd_hourly.xlsx $WX/2024_smd_hourly.xlsx --out $HX
   ;;
 load)

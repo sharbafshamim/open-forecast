@@ -111,3 +111,4 @@ training:
   seed: 42
   weight_decay: 0.0001
   short_history_epochs: 9
+  cache_deep_models: true   # scoring only, see PROTOCOL 'Deviations after the freeze'

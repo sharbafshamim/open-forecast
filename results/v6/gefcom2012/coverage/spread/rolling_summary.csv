@@ -1,0 +1,2 @@
+model,feature_mode,folds,mean_rmse,median_rmse,mean_rank,wins
+hist_gradient_boosting,weather_time_history,9,122281.12904198677,111756.5525699614,1.0,9

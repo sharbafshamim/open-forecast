@@ -1,0 +1,17 @@
+test_weather,cell,rmse,vs_recent,vs_recent_lo,vs_recent_hi
+observed,recent,276.82,0.0,0.0,0.0
+observed,same_season_last_year,113.32,-163.51,-240.38,-83.62
+observed,spread,147.99,-128.83,-198.86,-54.22
+observed,opposite_season_6m,302.28,25.46,-23.53,86.63
+observed,opposite_season_18m,294.17,17.35,-35.42,83.41
+observed,chronos2,116.99,-159.83,-241.19,-77.55
+observed,h365,114.12,-162.7,-238.08,-83.31
+observed,h730,104.83,-171.99,-250.74,-90.96
+lead2,recent,280.16,0.0,0.0,0.0
+lead2,same_season_last_year,130.84,-149.32,-219.03,-74.8
+lead2,spread,157.4,-122.76,-188.35,-52.77
+lead2,opposite_season_6m,302.55,22.39,-27.06,83.67
+lead2,opposite_season_18m,294.95,14.79,-38.26,80.75
+lead2,chronos2,132.5,-147.66,-221.11,-71.79
+lead2,h365,127.6,-152.56,-222.99,-78.07
+lead2,h730,119.87,-160.29,-231.96,-84.04

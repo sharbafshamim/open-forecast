@@ -1,0 +1,9 @@
+model,train_weather,test_weather,versus,median_difference_days,ci_lo,ci_hi,share_censored
+lstm,forecast,lead0,observed,0.0,-365.0,1.0,0.61
+lstm,forecast,lead2,observed,-366.0,-366.0,0.0,0.568
+lstm,forecast,noise5,observed,-366.0,-717.0,0.0,0.568
+lstm,forecast,noise7,observed,-716.0,-717.0,0.0,0.57
+lstm,observed,lead0,observed,0.0,0.0,365.0,0.003
+lstm,observed,lead2,observed,0.0,0.0,366.0,0.033
+lstm,observed,noise5,observed,-351.0,-351.0,0.0,0.0
+lstm,observed,noise7,observed,-351.0,-351.0,0.0,0.0

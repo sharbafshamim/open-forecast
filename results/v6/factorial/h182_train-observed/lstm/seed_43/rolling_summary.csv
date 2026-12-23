@@ -1,0 +1,8 @@
+model,feature_mode,folds,mean_rmse,median_rmse,mean_rank,wins
+lstm@lead0,weather_time_history,4,257.63972492287587,159.245929875074,2.0,2
+lstm,weather_time_history,4,258.2099616314433,161.34759716879228,2.5,0
+lstm@noise5,weather_time_history,4,262.86563786523084,165.9980738090414,3.75,1
+lstm@lead1,weather_time_history,4,261.2925384826159,156.23363645147742,4.0,1
+lstm@lead3,weather_time_history,4,266.96904964616425,165.6815316449487,5.0,0
+lstm@noise7,weather_time_history,4,266.3546935718894,173.02137347035278,5.25,0
+lstm@lead2,weather_time_history,4,267.14871577090264,165.63606216777578,5.5,0

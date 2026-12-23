@@ -1,0 +1,11 @@
+calibration_days: None
+dataset: {'format': 'isone_price', 'paths': ['data/raw/isone/2023_smd_hourly.xlsx', 'data/raw/isone/2024_smd_hourly.xlsx', 'data/raw/isone/2025_smd_hourly.xlsx', 'data/raw/isone/2026_smd_hourly.xlsx']}
+models: {'et': {'max_features': 0.33, 'min_samples_leaf': 5, 'n_estimators': 300}, 'hgb': {'learning_rate': 0.05, 'max_iter': 300, 'max_leaf_nodes': 31}}
+recalibration_days: {'default': 7, 'lear': 7}
+seed: 42
+test: {'end': '2026-11-30', 'start': '2026-01-01'}
+features: {'holidays': {'calendar': 'US'}}
+lear_ensemble: {'windows': [56, 84, 364, 728], 'recalibration_days': 1}
+foundation: {'context_hours': 2048, 'calendar_covariates': True}
+exogenous: {'Dry_Bulb': 'observed day-D temperature (declared weather-forecast proxy)', 'Dew_Point': 'observed day-D dew point (declared weather-forecast proxy)', 'RT_Demand': 'observed load: D-2, D-7 and D-1 hours ending by 09:00', 'dst_policy': '24 h local market day; 3 spring hours interpolated, 02X averaged'}
+common test days: 334

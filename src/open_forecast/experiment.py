@@ -272,6 +272,7 @@ def run_experiment(
             dataset["datetime_column"],
             dataset["target_columns"],
             dataset["weather_columns"],
+            allow_missing_targets=bool(dataset.get("allow_missing_targets", False)),
         )
 
     # Build every requested mode's frame once, then use the INTERSECTION of

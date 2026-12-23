@@ -215,3 +215,28 @@ question: does choosing a model pay off against always using one model?
 * Continuous coverage scores (share of training days within +-15 days of the target's day of year; share of
   training hours within +-3 degF of the lead-2 forecast temperature) are reported descriptively. On 2025 the
   step from zero to any seasonal coverage carries almost all of the gap; neither score is monotone above it.
+
+## Addendum A3: an independent system, GEFCom2012 (2026-12-23, after the freeze)
+
+Pre-specified before any comparison on this system was run (a smoke test of one gradient-boosting cell, 730
+days, was run to check the loader: 94,481 kW mean RMSE).
+
+* **Data.** GEFCom2012 load track (a US utility, 20 zones, hourly, 2004-01-01 to 2008-06-30), as distributed
+  in the `tscompdata` R package (github.com/robjhyndman/tscompdata, commit 668b345; sha256 of
+  `gefcom2012_load.rda` 98e7f656..., `gefcom2012_temp.rda` 37c1934d...). Target: system load, the sum of the 20
+  zones; weather: the mean of the 11 temperature stations (no station-zone map is published). The 8 weeks the
+  competition withheld (2005-03 to 2006-11) stay missing; every origin whose target or inputs touch them is
+  dropped (`dataset.allow_missing_targets`). Holidays: US federal. Observed weather only: no archived weather
+  forecasts exist for 2007-08.
+* **Windows.** Nine 28-day windows: 1 Jan, Mar, May, Jul, Sep, Nov 2007 and 1 Jan, Mar, May 2008.
+* **Runs.** Gradient boosting (set B) at 14, 30, 91, 182, 365 and 730 days; the five fixed 90-day designs of A1;
+  Chronos-2 and TimesFM-2.5 at 730 and 14 days, origins 09:00 and 21:00 (`configs/gefcom2012_factorial*.yaml`).
+* **Tests** (observed weather, so 6 history cells):
+  * G1 (C1): the rule is not above the better model (0.5% tolerance) in at least 5 of 6 cells and below the worse
+    in all 6;
+  * G2 (C2): at 14, 30, 91 and 182 days the CI of (gradient boosting - Chronos-2) lies above 0 in at least 3 of 4;
+  * G3 (H7a-c): as in A1;
+  * G4 (H8): S2 not above min(trained, zero-shot, rule) in at least 5 of 6 cells.
+* **Caveat.** GEFCom2012 is public since 2012 and may be in the pretraining data of Chronos-2 or TimesFM-2.5
+  (checked and reported with the results). Contamination would favour the zero-shot models in G1, G2 and G4;
+  G3 compares trained models only and is unaffected.

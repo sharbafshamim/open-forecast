@@ -87,8 +87,13 @@ def load_hourly_dataset(
     datetime_column: str,
     target_columns: list[str],
     weather_columns: list[str],
+    allow_missing_targets: bool = False,
 ) -> tuple[pd.DataFrame, DatasetAudit]:
-    """Read, validate, normalize, and hourly-resample the source CSV."""
+    """Read, validate, normalize, and hourly-resample the source CSV.
+
+    ``allow_missing_targets`` (v6, GEFCom2012): rows must still be continuous and
+    weather complete, but target hours may be missing. They stay NaN, never
+    imputed; feature building drops every origin whose target or inputs touch them."""
     raw = pd.read_csv(path)
     raw.columns, renamed_columns = _normalize_columns(raw.columns)
 
@@ -119,7 +124,8 @@ def load_hourly_dataset(
     data.index = index
 
     required_numeric = [*target_columns, *weather_columns]
-    hourly_counts = data[required_numeric].resample("h").count()
+    checked = list(weather_columns) if allow_missing_targets else required_numeric
+    hourly_counts = data[checked].resample("h").count()
 
     if not (hourly_counts == source_rows_per_hour).all().all():
         raise ValueError(
@@ -129,7 +135,7 @@ def load_hourly_dataset(
 
     hourly = data[required_numeric].resample("h").mean()
 
-    if hourly.isna().any().any():
+    if hourly[checked].isna().any().any():
         raise ValueError("Hourly data contains missing values after validated resampling.")
 
     expected_hourly = pd.date_range(

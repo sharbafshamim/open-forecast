@@ -339,3 +339,34 @@ def test_test_origin_hours_subsample():
     index = pd.date_range("2024-01-01", "2024-07-15", freq="h")
     split = make_fold_builder(start, 7, 28, test_origin_hours=[9, 21])(index, H)
     assert set(split.test.hour) == {9, 21} and len(split.test) == 14
+
+
+def test_timesfm_batch_passes_context_plus_horizon_covariates():
+    """TimesFM-2.5 wrapper: each covariate spans exactly context + horizon,
+    contexts are cut to the compiled maximum, and only the horizon is returned."""
+    import numpy as np
+    from open_forecast import foundation as fm
+
+    seen = {}
+
+    class Fake:
+        def forecast_with_covariates(self, inputs, dynamic_numerical_covariates, **kw):
+            seen["inputs"] = [len(x) for x in inputs]
+            seen["cov"] = {k: [len(v) for v in vs] for k, vs in dynamic_numerical_covariates.items()}
+            seen["kw"] = kw
+            return [np.arange(24, dtype=float) + i for i in range(len(inputs))], None
+
+        def forecast(self, horizon, inputs):
+            return np.ones((len(inputs), 30)), None  # backcast-style longer output
+
+    long, short = np.arange(3000.0), np.arange(300.0)
+    past = [{"t": np.arange(3000.0)}, {"t": np.arange(300.0)}]
+    future = [{"t": np.arange(24.0)}, {"t": np.arange(24.0)}]
+    out = fm._timesfm_batch(Fake(), [long, short], 24, past, future, batch_size=8)
+    assert out.shape == (2, 24) and out[1, 0] == 1
+    assert seen["inputs"] == [fm.TIMESFM_MAX_CONTEXT, 300]
+    assert seen["cov"]["t"] == [fm.TIMESFM_MAX_CONTEXT + 24, 324]
+    assert seen["kw"]["xreg_mode"] == "xreg + timesfm"
+    uni = fm._timesfm_batch(Fake(), [short], 24, None, None, batch_size=8)
+    assert uni.shape == (1, 24)
+    assert "timesfm25" in fm.COVARIATE_MODELS

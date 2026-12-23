@@ -20,9 +20,9 @@ dependencies = [
 
 [project.optional-dependencies]
 deep = ["torch"]                                   # LSTM, Cross-Attention Transformer, PatchTST
-foundation = ["torch", "chronos-forecasting>=2.2"] # Chronos-Bolt, Chronos-2 (zero-shot)
+foundation = ["torch", "chronos-forecasting>=2.2", "timesfm[xreg]==3.0.2"] # Chronos-Bolt, Chronos-2, TimesFM-2.5 (zero-shot)
 dev = ["pytest"]
-all = ["torch", "chronos-forecasting>=2.2", "pytest"]
+all = ["torch", "chronos-forecasting>=2.2", "timesfm[xreg]==3.0.2", "pytest"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

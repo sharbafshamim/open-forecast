@@ -29,8 +29,17 @@ FOUNDATION_MODELS = {
     "chronos_bolt_small": "amazon/chronos-bolt-small",
     "chronos_bolt_base": "amazon/chronos-bolt-base",
     "chronos2": "amazon/chronos-2",
+    # Second family (v6): TimesFM-2.5. Covariates enter through the package's
+    # in-context linear regression ("xreg + timesfm"): a ridge fit of the
+    # context on the covariates, then TimesFM on the residual. Weights are
+    # pinned by revision in PROTOCOL.md.
+    "timesfm25": "google/timesfm-2.5-200m-pytorch",
 }
-COVARIATE_MODELS = {"chronos2"}
+COVARIATE_MODELS = {"chronos2", "timesfm25"}
+TIMESFM_MODELS = {"timesfm25"}
+# Compiled context, a multiple of the 32-step patch; inputs are padded to it, so it
+# is set to the 512-h load context (4x cheaper than 2,048). Longer contexts are cut to it.
+TIMESFM_MAX_CONTEXT = int(os.environ.get("OPEN_FORECAST_TIMESFM_CONTEXT", 512))
 _PIPELINES: dict[str, object] = {}
 
 
@@ -46,7 +55,22 @@ def calendar_covariates(index: pd.DatetimeIndex, holidays: dict | None) -> dict[
     return {f"cal_{c}": frame[c].to_numpy(dtype=float) for c in frame.columns}
 
 
+def _timesfm_factory(model: str, device: str):
+    import timesfm
+
+    pipeline = timesfm.TimesFM_2p5_200M_torch.from_pretrained(
+        FOUNDATION_MODELS[model], revision=os.environ.get("OPEN_FORECAST_TIMESFM_REVISION"))
+    pipeline.compile(timesfm.ForecastConfig(
+        max_context=TIMESFM_MAX_CONTEXT, max_horizon=128, normalize_inputs=True,
+        use_continuous_quantile_head=True, fix_quantile_crossing=True,
+        return_backcast=True,  # required by forecast_with_covariates
+        per_core_batch_size=64))
+    return pipeline
+
+
 def _default_factory(model: str, device: str):
+    if model in TIMESFM_MODELS:
+        return _timesfm_factory(model, device)
     import torch
     from chronos import BaseChronosPipeline
 
@@ -83,6 +107,8 @@ def forecast_batch(
 ) -> np.ndarray:
     """Median forecasts, shape [len(contexts), horizon]."""
     pipeline = get_pipeline(model, device)
+    if model in TIMESFM_MODELS:
+        return _timesfm_batch(pipeline, contexts, horizon, past_covariates, future_covariates, batch_size)
     outputs = []
     for start in range(0, len(contexts), batch_size):
         stop = start + batch_size
@@ -166,6 +192,34 @@ def predict_load(
                               future if use_cov else None, device, batch_size)
         result[:, z] = path[:, horizon - 1]
     return result
+
+
+def _timesfm_batch(pipeline, contexts, horizon, past_covariates, future_covariates, batch_size) -> np.ndarray:
+    """TimesFM-2.5 point forecasts, shape [len(contexts), horizon].
+
+    Without covariates: ``forecast``. With covariates: ``forecast_with_covariates``
+    in "xreg + timesfm" mode, each covariate given over context + horizon.
+    """
+    outputs = []
+    for start in range(0, len(contexts), batch_size):
+        idx = range(start, min(start + batch_size, len(contexts)))
+        inputs = [contexts[i][-TIMESFM_MAX_CONTEXT:].astype(np.float32) for i in idx]
+        if past_covariates is None:
+            point, _ = pipeline.forecast(horizon=horizon, inputs=inputs)
+            outputs.extend(np.asarray(point, dtype=float)[:, -horizon:])
+            continue
+        names = list(past_covariates[start].keys())
+        dynamic = {
+            name: [np.concatenate([past_covariates[i][name][-len(inputs[j]):],
+                                   future_covariates[i][name][:horizon]]).astype(np.float32)
+                   for j, i in enumerate(idx)]
+            for name in names
+        }
+        point, _ = pipeline.forecast_with_covariates(
+            inputs=inputs, dynamic_numerical_covariates=dynamic, xreg_mode="xreg + timesfm",
+            normalize_xreg_target_per_input=True, ridge=0.0)
+        outputs.extend(np.asarray(p, dtype=float)[:horizon] for p in point)
+    return np.vstack(outputs)
 
 
 # --------------------------------------------------------------------------

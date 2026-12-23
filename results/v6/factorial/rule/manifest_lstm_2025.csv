@@ -1,0 +1,13 @@
+history_days,test_weather,trained_path,trained_model,zero_shot_path,zero_shot_model
+14,observed,results/v6/factorial/h14_train-observed/lstm/seed_42;results/v6/factorial/h14_train-observed/lstm/seed_43,lstm,results/v6/factorial/fm_h14,chronos2
+30,observed,results/v6/factorial/h30_train-observed/lstm/seed_42;results/v6/factorial/h30_train-observed/lstm/seed_43,lstm,results/v6/factorial/fm_h730,chronos2
+91,observed,results/v6/factorial/h91_train-observed/lstm/seed_42;results/v6/factorial/h91_train-observed/lstm/seed_43,lstm,results/v6/factorial/fm_h730,chronos2
+182,observed,results/v6/factorial/h182_train-observed/lstm/seed_42;results/v6/factorial/h182_train-observed/lstm/seed_43,lstm,results/v6/factorial/fm_h730,chronos2
+365,observed,results/v6/factorial/h365_train-observed/lstm/seed_42;results/v6/factorial/h365_train-observed/lstm/seed_43,lstm,results/v6/factorial/fm_h730,chronos2
+730,observed,results/v6/factorial/h730_train-observed/lstm/seed_42;results/v6/factorial/h730_train-observed/lstm/seed_43,lstm,results/v6/factorial/fm_h730,chronos2
+14,lead2,results/v6/factorial/h14_train-observed/lstm/seed_42;results/v6/factorial/h14_train-observed/lstm/seed_43,lstm@lead2,results/v6/factorial/fm_h14,chronos2@lead2
+30,lead2,results/v6/factorial/h30_train-observed/lstm/seed_42;results/v6/factorial/h30_train-observed/lstm/seed_43,lstm@lead2,results/v6/factorial/fm_h730,chronos2@lead2
+91,lead2,results/v6/factorial/h91_train-observed/lstm/seed_42;results/v6/factorial/h91_train-observed/lstm/seed_43,lstm@lead2,results/v6/factorial/fm_h730,chronos2@lead2
+182,lead2,results/v6/factorial/h182_train-observed/lstm/seed_42;results/v6/factorial/h182_train-observed/lstm/seed_43,lstm@lead2,results/v6/factorial/fm_h730,chronos2@lead2
+365,lead2,results/v6/factorial/h365_train-observed/lstm/seed_42;results/v6/factorial/h365_train-observed/lstm/seed_43,lstm@lead2,results/v6/factorial/fm_h730,chronos2@lead2
+730,lead2,results/v6/factorial/h730_train-observed/lstm/seed_42;results/v6/factorial/h730_train-observed/lstm/seed_43,lstm@lead2,results/v6/factorial/fm_h730,chronos2@lead2

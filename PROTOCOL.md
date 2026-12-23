@@ -1,10 +1,10 @@
-# Analysis protocol, v6 (DRAFT, not frozen)
+# Analysis protocol, v6 (frozen by the tag `v6.0-protocol`)
 
 This file fixes, before the runs, what the v6 study tests and how. It is frozen by
 the tag `v6.0-protocol`; the 2026 holdout is not loaded, plotted or summarised
 before that tag. Results on 2025 are exploratory (2025 has already been seen);
-results on 2026 are confirmatory. Fields marked `TO FILL` are completed from the
-2025 runs before the freeze.
+results on 2026 are confirmatory. The fields left open in the draft were completed from the
+2025 runs before the freeze (Freeze record).
 
 ## Research questions and hypotheses
 
@@ -31,7 +31,7 @@ results on 2026 are confirmatory. Fields marked `TO FILL` are completed from the
 * Models: gradient boosting (set B), LSTM (set B, 3 seeds: 42, 43, 44), Chronos-2 with weather, calendar and holiday covariates; references Chronos-Bolt small and gradient boosting in `calendar_history` (no weather).
 * Holiday features for every model: US federal holidays on their actual and observed dates (`is_holiday`) and
   bridge days, the day after Thanksgiving, Dec 24 and Dec 31 (`is_bridge`), on the local New York calendar.
-* Short-history rule (histories under 90 days): validation = last 25% of the history; LSTM trained for `short_history_epochs` epochs, final weights kept. `short_history_epochs` = median `best_epoch` of the 730-day LSTM runs: **TO FILL**.
+* Short-history rule (histories under 90 days): validation = last 25% of the history; LSTM trained for `short_history_epochs` epochs, final weights kept. `short_history_epochs` = median `best_epoch` of the 730-day LSTM runs: **9** (median 9.5 over the 16 runs of both arms, 2 seeds, 4 windows, rounded down; set in commit d660d9a before any short-history LSTM run).
 * Chronos-2 context: min(512 h, data since `test_start - history`).
 
 ## Experiment B (ISO-NE price)
@@ -57,7 +57,7 @@ Fitted on nRMSE (%) of the 2025 cells, trained on observed weather:
     foundation:  c + s_FM * w
     n*(w) = (b / (c - a + (s_FM - s_T) * w))^(1/alpha), none if the denominator <= 0
 
-* Frozen parameters (gradient boosting, LSTM): **TO FILL** from `rq5_fit.json`.
+* Frozen parameters: not applicable. The curve is replaced by the ex-ante rule H6' (amendment 3); `rq5_fit.json` is kept as an exploratory 2025 result.
 * 2026 test: cells with 91 and 730 days of history, observed and lead-2 weather. Pass if the observed gap has the predicted sign and lies inside the 95% prediction interval (bootstrap parameter spread + residual SD) in at least 3 of 4 cells.
 * Tetouan test (weaker, reported as such): predicted n*(0) against the first rolling window in which the best tree ensemble matches the zero-shot models.
 
@@ -67,7 +67,7 @@ Fitted on nRMSE (%) of the 2025 cells, trained on observed weather:
 | --- | --- | --- | --- |
 | D1 | Dew point archived for 2023? | (resolved, no) | Open-Meteo GFS archive, checked 2026-12-21: dew point at leads 1-3 from 2024-01-20, temperature from 2021. The forecast-training arm trains on hours from 2024-01-20 only; every history up to 365 days is covered except the January window (346 days). Arms are compared at equal effective history (`train_origins_used`). |
 | D2 | Lead 1 published before every origin it serves? | (resolved, no) | Lead 1 is an optimistic sensitivity: runs publish 4-6 h after initialisation, so the last ~6 h of a 24-h horizon use an unpublished run. The Single Runs API, which could replay exact runs, archives GFS only from April 2026 |
-| D3 | Full 2026 SMD year published at the freeze? | Full-year holdout | Published months, listed here before opening: **TO FILL** |
+| D3 | Full 2026 SMD year published at the freeze? | Full-year holdout | Mechanical rule, fixed before opening (Freeze record): windows and days with complete data only |
 | D4 | LSTM grid fits the time budget? | 3 seeds, 6 windows | 2 seeds or windows Jan, Apr, Jul, Oct |
 | D5 | Checkpoint released before 2026-01-01? | In the holdout | 2025 only |
 | D6 | Chronos-2's price advantage survives B1-B2? | Report what remains and its decomposition | Report it as baseline- and proxy-dependent |
@@ -108,6 +108,60 @@ exploratory. They are fixed here, before the freeze, for the confirmatory 2026 t
 
 ## Freeze record
 
-* Tag: `v6.0-protocol` - **TO FILL** (commit hash)
-* Models and checkpoint dates: **TO FILL**
-* 2026 months: **TO FILL**
+Fixed on 2026-12-23, before the 2026 SMD file was downloaded. The tag `v6.0-protocol` marks the commit that
+adds this section; its hash is the tag's.
+
+**Models and checkpoints (D5).** All released before 2026-01-01, weights pinned by the SHA-256 of
+`model.safetensors` (identical on `main` at the freeze; the 2026 commits to the Chronos repositories change
+documentation only):
+
+| Model | Hugging Face repository | Created | Revision used | Weights SHA-256 |
+| --- | --- | --- | --- | --- |
+| Chronos-2 | amazon/chronos-2 | 2025-10-30 | 915ec4364a | ddcda3c7508bf2528087723e98a20707cc04b7f370ae275a9fd88078ddba4f42 |
+| Chronos-Bolt small | amazon/chronos-bolt-small | 2024-11-25 | a910a04544 | 06a6a19bbe74bc10a9cd193bd4bf2bf638ae07f7e0d51653ae7ab8ea968a21dd |
+| TimesFM-2.5 200M | google/timesfm-2.5-200m-pytorch | 2025-09-02 | 1d952420fb (last commit 2025-10-02) | 2f776efe6245e42b24bc4153ffdf61810140210e4bd3b01fb21f7aa779ab6ce8 |
+
+TimesFM-2.5 (package `timesfm` 3.0.2) is a second zero-shot family, added after the 2025 Chronos-2 runs. It takes
+the same weather and calendar covariates through the package's in-context regression ("xreg + timesfm",
+`foundation._timesfm_batch`), context min(512 h, history). Its results on 2025 and 2026 are secondary: they test
+whether the findings are specific to Chronos-2, and no confirmatory claim below depends on it.
+
+**2026 data (D3).** The 2026 SMD file is the one ISO-NE posts at
+`/static-assets/documents/100032/2026_smd_hourly.xlsx` (posted 2026-12-18), downloaded after the tag with its
+SHA-256 recorded. `analysis/holdout_months.py` then applies, mechanically:
+
+* load windows: 28 days from Jan 1, Mar 1, May 1, Jul 1, Sep 1 and Nov 1 2026 (LSTM: Jan 1, May 1, Jul 1, Nov 1);
+  a window is kept only if every hour of its 28 days plus the 24-h horizon has load, dry bulb and dew point in
+  all eight zones; an incomplete window is dropped, never replaced;
+* price: from 2026-01-01 to the last day D such that every day up to D has a DA LMP for each hour.
+
+The script reports completeness only and writes these fields into the holdout configs; the one commit after the
+tag that precedes the results changes nothing else. Lead-2 forecasts for 2026 come from the same fetch script
+(`scripts/run_holdout_2026.sh data`).
+
+**Runs (`scripts/run_holdout_2026.sh`).** Configs `configs/isone_holdout2026*.yaml` and
+`configs/isone_price_holdout2026*.yaml` are the 2025 configs with the 2026 file and windows. Gradient boosting:
+6 histories x both training arms, sets `weather_time_history` and `calendar_history`. LSTM: 6 histories,
+observed training weather, seeds 42 and 43. Zero-shot: Chronos-2, Chronos-Bolt small and TimesFM-2.5 at 730 and
+14 days, origins 09:00 and 21:00. Test weather: SMD observed and GFS lead 2. Price: naive, LEAR, LEAR ensemble
+and Chronos-2, under observed and lead-2 weather.
+
+**Confirmatory claims on 2026.** Each is reported as replicated or not replicated, whatever the result. Cells are
+pooled over windows, zones and the common origins 09:00 and 21:00; CIs are the 7-day moving-block bootstrap
+(2,000 resamples) of `analysis/breakeven.py`.
+
+* **C1 (H6', ex-ante choice).** `analysis/switch_rule.py` with Chronos-2 as the zero-shot model: rule RMSE not
+  above the better of the two models (tolerance 0.5% of that RMSE, fixed in the script; the strict count is
+  reported too) in at least 10 of the 12 history x weather cells, and below the worse model in all 12;
+  gradient boosting and LSTM separately. On 2025 the script reproduces the amendment-3 result, 12/12 for both
+  (`results/v6/factorial/rule/`).
+* **C2 (short histories).** At 14, 30, 91 and 182 days, under observed and lead-2 weather, the 95% CI of
+  (trained - Chronos-2) RMSE lies above 0. Replicated for a family if this holds in at least 7 of its 8 cells.
+* **C3 (long histories).** At 730 days under observed weather, the 95% CI of (LSTM - Chronos-2) lies below 0.
+  For gradient boosting the 2025 gap was not significant (-12 MW [-23, 1]), so C3 for gradient boosting is a
+  point estimate below 0, reported as "lower error", not "beats".
+* **C4 (price).** Under lead-2 weather, Chronos-2's MAE is below the LEAR ensemble's (DM test, p < 0.05), and the
+  daily level accounts for more than half of the MSE gap (point estimate).
+
+Everything else on 2026 (other cells and models, the forecast-training arm, TimesFM-2.5, Chronos-Bolt) is
+exploratory. The synthetic-noise arms are not run on 2026.

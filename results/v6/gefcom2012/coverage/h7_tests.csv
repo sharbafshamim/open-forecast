@@ -1,0 +1,5 @@
+test_weather,test,better,worse,diff,lo,hi,holds
+observed,H7a,same_season_last_year,recent,-95069.4,-136222.53,-55089.79,True
+observed,H7b_6m,same_season_last_year,opposite_season_6m,-224936.73,-295897.92,-157979.65,True
+observed,H7b_18m,same_season_last_year,opposite_season_18m,-207921.63,-258504.22,-157366.21,True
+observed,H7c,spread,recent,-80193.18,-117711.47,-44700.79,True

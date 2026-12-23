@@ -44,7 +44,7 @@ def load(path: Path, model: str, mode: str, hours: list[int]) -> pd.DataFrame:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("root", type=Path)
-    parser.add_argument("--zero-shot", type=Path, required=True)
+    parser.add_argument("--zero-shot", type=Path, help="optional: zero-shot run shown for context")
     parser.add_argument("--reference", action="append", default=[], metavar="LABEL=PATH")
     parser.add_argument("--origin-hours", type=int, nargs="+", default=[9, 21])
     parser.add_argument("--resamples", type=int, default=RESAMPLES)
@@ -55,9 +55,17 @@ def main() -> None:
     rows, tests = [], []
     for weather in ["observed", "lead2"]:
         tag = "" if weather == "observed" else "@lead2"
-        cells = {d: load(args.root / d, f"hist_gradient_boosting{tag}", "weather_time_history", args.origin_hours)
-                 for d in DESIGNS}
-        cells["chronos2"] = load(args.zero_shot, f"chronos2{tag}", "weather_time_history_weekly", args.origin_hours)
+        if weather != "observed" and not (args.root / DESIGNS[0] / "rolling_test_predictions.csv.gz").exists():
+            continue
+        try:
+            cells = {d: load(args.root / d, f"hist_gradient_boosting{tag}", "weather_time_history", args.origin_hours)
+                     for d in DESIGNS}
+        except ValueError:
+            if weather == "observed":
+                raise
+            continue  # no forecast-weather arm (GEFCom2012)
+        if args.zero_shot:
+            cells["chronos2"] = load(args.zero_shot, f"chronos2{tag}", "weather_time_history_weekly", args.origin_hours)
         for item in args.reference:
             label, path = item.split("=", 1)
             cells[label] = load(Path(path), f"hist_gradient_boosting{tag}", "weather_time_history", args.origin_hours)

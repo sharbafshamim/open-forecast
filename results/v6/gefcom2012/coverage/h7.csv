@@ -1,0 +1,8 @@
+test_weather,cell,rmse,vs_recent,vs_recent_lo,vs_recent_hi
+observed,recent,205259.48,0.0,0.0,0.0
+observed,same_season_last_year,110190.08,-95069.4,-136222.53,-55089.79
+observed,spread,125066.3,-80193.18,-117711.47,-44700.79
+observed,opposite_season_6m,335126.81,129867.32,83215.49,173868.09
+observed,opposite_season_18m,318111.71,112852.23,81615.84,145943.1
+observed,h365,102025.83,-103233.66,-140055.34,-68521.44
+observed,h730,102582.5,-102676.99,-138835.63,-68087.61

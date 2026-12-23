@@ -31,7 +31,7 @@ recalibration_days:
   lear: 7
 seed: 42
 test:
-  end: 'LAST_COMPLETE_DAY'
+  end: '2026-11-30'
   start: '2026-01-01'
 features:
   holidays:

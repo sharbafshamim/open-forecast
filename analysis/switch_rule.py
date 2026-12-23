@@ -106,7 +106,42 @@ def apply_rule(trained: pd.DataFrame, zero_shot: pd.DataFrame, observed: pd.Data
         use_zero[rows] = month_absent | outside
     both["use_zero_shot"] = use_zero
     both["rule"] = np.where(use_zero, both["zero_shot"], both["trained"])
+    # S2 (addendum A2): zero-shot when not covered, otherwise the mean of the two models
+    both["rule_average"] = np.where(use_zero, both["zero_shot"], (both["trained"] + both["zero_shot"]) / 2)
+    both["season_score"], both["temp_score"] = coverage_scores(both, target, observed, forecast, starts, window,
+                                                               history_days, validation_days, short_history_days)
     return both
+
+
+def coverage_scores(both, target, observed, forecast, starts, window, history_days, validation_days,
+                    short_history_days):
+    """Continuous, ex-ante coverage of each forecast (exploratory, reviewer item 2):
+
+    * season_score: share of training days within +-15 days of the target's day of year (any year);
+    * temp_score: share of the zone's training hours within +-3 degF of the lead-2 forecast temperature."""
+    season = np.full(len(both), np.nan)
+    temp = np.full(len(both), np.nan)
+    for k, start in enumerate(starts):
+        rows = np.flatnonzero(window == k)
+        if not len(rows):
+            continue
+        val = history_days / 4 if history_days < short_history_days else validation_days
+        lo = start - pd.Timedelta(days=history_days)
+        hi = start - pd.Timedelta(days=val) - pd.Timedelta(hours=PURGE_HOURS)
+        part = observed.loc[(observed.index >= lo) & (observed.index < hi)]
+        days = part.index.normalize().unique().dayofyear.to_numpy()
+        tdoy = target.iloc[rows].dt.dayofyear.to_numpy()
+        dist = np.abs(tdoy[:, None] - days[None, :])
+        dist = np.minimum(dist, 365 - dist)
+        season[rows] = (dist <= 15).mean(axis=1)
+        zones = both["zone"].to_numpy()[rows]
+        for z in np.unique(zones):
+            sel = rows[zones == z]
+            hist = part[f"{z}_Dry_Bulb"].dropna().to_numpy()
+            f = np.array([forecast.at[t, f"{z}_Dry_Bulb"] if t in forecast.index else np.nan
+                          for t in target.iloc[sel]])
+            temp[sel] = (np.abs(f[:, None] - hist[None, :]) <= 3).mean(axis=1)
+    return season, temp
 
 
 def rmse(err: pd.Series) -> float:
@@ -121,7 +156,10 @@ def main() -> None:
     parser.add_argument("--smd", nargs="+", required=True, help="SMD files for the observed training weather")
     parser.add_argument("--min-best", type=int, default=10)
     parser.add_argument("--out", required=True)
+    parser.add_argument("--dump", help="folder for per-forecast choices and coverage scores")
     args = parser.parse_args()
+    if args.dump:
+        Path(args.dump).mkdir(parents=True, exist_ok=True)
 
     config = yaml.safe_load(Path(args.config).read_text())
     rolling = config["rolling"]
@@ -137,10 +175,17 @@ def main() -> None:
                             observed, forecast, test_starts, int(cell.history_days), horizon,
                             int(rolling.get("validation_days", 28)), int(rolling.get("short_history_days", 90)))
         t, z, r = (rmse(scored[c] - scored["actual"]) for c in ("trained", "zero_shot", "rule"))
+        if args.dump:
+            scored.assign(history_days=cell.history_days, test_weather=cell.test_weather).to_csv(
+                Path(args.dump) / f"forecasts_h{cell.history_days}_{cell.test_weather}.csv.gz", index=False)
+        # Oracle (reference only, uses the outcome): the better model per forecast
+        oracle = np.minimum(np.abs(scored["trained"] - scored["actual"]), np.abs(scored["zero_shot"] - scored["actual"]))
         best, worst = min(t, z), max(t, z)
         rows.append({"test_weather": cell.test_weather, "history_days": cell.history_days,
                      "forecasts": len(scored), "share_zero_shot": round(scored["use_zero_shot"].mean(), 3),
-                     "trained": round(t, 3), "zero_shot": round(z, 3), "rule": round(r, 3),
+                     "trained": round(t, 3), "zero_shot": round(z, 3), "rule": round(r, 3), "rule_average": round(rmse(scored["rule_average"] - scored["actual"]), 3),
+                     "oracle": round(rmse(oracle), 3),
+                     "average": round(rmse((scored["trained"] + scored["zero_shot"]) / 2 - scored["actual"]), 3),
                      "rule_le_best": r <= best * (1 + TOLERANCE), "rule_le_best_strict": r <= best,
                      "rule_lt_worst": r < worst})
     table = pd.DataFrame(rows)

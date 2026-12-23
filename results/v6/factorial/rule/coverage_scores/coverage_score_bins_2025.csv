@@ -1,0 +1,19 @@
+family,score,bin,n,rmse_trained,rmse_zero_shot
+hgb,season_score,"(-0.01, 0.0]",18368,236.5,124.8
+hgb,season_score,"(0.02, 0.05]",384,140.2,132.4
+hgb,season_score,"(0.05, 0.08]",3840,109.8,124.5
+hgb,season_score,"(0.08, 0.2]",7680,126.1,125.5
+hgb,temp_score_covered,"(-0.01, 0.01]",398,177.6,120.9
+hgb,temp_score_covered,"(0.01, 0.05]",1498,120.5,131.2
+hgb,temp_score_covered,"(0.05, 0.1]",5242,115.6,122.7
+hgb,temp_score_covered,"(0.1, 0.2]",5340,128.0,129.3
+hgb,temp_score_covered,"(0.2, 1.0]",1410,163.1,117.7
+lstm,season_score,"(-0.01, 0.0]",12224,272.8,120.7
+lstm,season_score,"(0.02, 0.05]",256,110.7,117.4
+lstm,season_score,"(0.05, 0.08]",2560,106.7,129.6
+lstm,season_score,"(0.08, 0.2]",5120,119.6,120.6
+lstm,temp_score_covered,"(-0.01, 0.01]",264,115.5,111.1
+lstm,temp_score_covered,"(0.01, 0.05]",1306,101.7,124.8
+lstm,temp_score_covered,"(0.05, 0.1]",3628,109.1,121.7
+lstm,temp_score_covered,"(0.1, 0.2]",3068,129.6,127.6
+lstm,temp_score_covered,"(0.2, 1.0]",1014,181.3,122.5

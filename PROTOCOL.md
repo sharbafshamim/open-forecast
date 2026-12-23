@@ -79,7 +79,7 @@ Fitted on nRMSE (%) of the 2025 cells, trained on observed weather:
   ISO-NE on 2026-11-20 (SHA-256 d9c8d510...); against the v5 file, load differs by at most 0.1 MW and prices not at
   all, so v5 and v6 results are comparable.
 * Weather error over the 2025 test hours (mean over zones of dry-bulb MAE, degF): lead 0 1.50, lead 1 2.88,
-  lead 2 3.27, lead 3 3.49. Lead 0 (station/source mismatch alone) is 46% of the lead-2 error. Load-weighted system
+  lead 2 3.27, lead 3 3.49. Lead-0 MAE is 46% of the lead-2 MAE: a ratio of two measured errors, not an additive share of the lead-2 error (MAE does not decompose, and lead 0 is itself a model analysis with its own error, not a perfect observation). Load-weighted system
   series vs SMD system weather (lead 2): MAE 2.40 degF, correlation 0.988.
 
 ## Amendments after the 2025 runs (2026-12-22/23, before any 2026 data was loaded)
@@ -199,3 +199,19 @@ history length and seasonal coverage move together.
    4 windows x 2 seeds) exceeds a day, so 2026 runs seed 42 only (decided before any 2026 LSTM result was read).
    C1-C3 are unchanged; the rule "gaps under two seed SDs are not differences" cannot be applied on 2026 and the
    2025 seed SD is quoted instead.
+
+## Addendum A2: strategies against fixed choices (2026-12-23, after the freeze)
+
+Added after the freeze and after seeing the 2025 result, before any 2026 load result was read. Reviewer
+question: does choosing a model pay off against always using one model?
+
+* `analysis/switch_rule.py` now also reports, per cell: always trained, always zero-shot, the rule (C1), the mean
+  of the two models (`average`), **S2** = zero-shot when not covered, otherwise the mean of the two
+  (`rule_average`), and a per-forecast oracle that uses the outcome (reference only, not attainable).
+* On 2025, S2 is the lowest of the attainable strategies in every one of the 24 cells (both families): the mean
+  beats either model once the season is covered (gradient boosting, 730 days: 100.7 vs 104.8 MW).
+* **H8 (2026, exploratory, pre-specified here):** S2 RMSE not above min(trained, zero-shot, rule) (0.5%
+  tolerance) in at least 10 of 12 cells for each family.
+* Continuous coverage scores (share of training days within +-15 days of the target's day of year; share of
+  training hours within +-3 degF of the lead-2 forecast temperature) are reported descriptively. On 2025 the
+  step from zero to any seasonal coverage carries almost all of the gap; neither score is monotone above it.

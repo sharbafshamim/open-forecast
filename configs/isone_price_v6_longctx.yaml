@@ -17,6 +17,7 @@ features:
 foundation:
   calendar_covariates: true
   context_hours: 8192
+  batch_size: 8                # 8,192-h contexts: 64 per batch exceeds 8 GB
 lear_ensemble:
   recalibration_days: 1
   windows:

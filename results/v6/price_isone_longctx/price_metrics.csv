@@ -1,0 +1,2 @@
+model,information_set,test_days,mae,rmse,smape_pct,rmae,seconds
+chronos2,price_exogenous,365,11.268921665165523,20.560359527265327,15.579953007849692,0.5678626414344831,5513.2

@@ -1,0 +1,21 @@
+model,regime_type,regime,days,mae,bias,threshold
+chronos2|price_exogenous,trend,falling,144,5.568,-0.118,calibration history
+chronos2|price_exogenous,trend,rising,180,15.974,-2.507,calibration history
+chronos2|price_exogenous,trend,stable,41,9.333,-3.16,calibration history
+chronos2|price_exogenous,volatility,high,256,13.324,-1.541,calibration history
+chronos2|price_exogenous,volatility,low,109,5.954,-1.866,calibration history
+lear_ensemble|price_exogenous,trend,falling,144,6.335,2.353,calibration history
+lear_ensemble|price_exogenous,trend,rising,180,18.156,-10.286,calibration history
+lear_ensemble|price_exogenous,trend,stable,41,10.797,-1.695,calibration history
+lear_ensemble|price_exogenous,volatility,high,256,15.408,-5.813,calibration history
+lear_ensemble|price_exogenous,volatility,low,109,6.225,-0.862,calibration history
+lear|price_exogenous,trend,falling,144,5.645,0.008,calibration history
+lear|price_exogenous,trend,rising,180,18.589,-9.877,calibration history
+lear|price_exogenous,trend,stable,41,9.916,-3.051,calibration history
+lear|price_exogenous,volatility,high,256,15.192,-6.894,calibration history
+lear|price_exogenous,volatility,low,109,6.204,-1.255,calibration history
+naive|price_exogenous,trend,falling,144,9.134,1.409,calibration history
+naive|price_exogenous,trend,rising,180,29.229,-0.89,calibration history
+naive|price_exogenous,trend,stable,41,16.261,2.941,calibration history
+naive|price_exogenous,volatility,high,256,24.421,1.304,calibration history
+naive|price_exogenous,volatility,low,109,9.097,-1.563,calibration history

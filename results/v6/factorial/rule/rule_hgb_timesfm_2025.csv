@@ -1,0 +1,13 @@
+test_weather,history_days,forecasts,share_zero_shot,trained,zero_shot,rule,rule_le_best,rule_le_best_strict,rule_lt_worst
+observed,14,2688,1.0,160.712,113.83,113.83,True,True,True
+lead2,14,2688,1.0,179.088,137.642,137.642,True,True,True
+observed,30,2688,1.0,180.648,114.204,114.204,True,True,True
+lead2,30,2688,1.0,202.623,137.073,137.073,True,True,True
+observed,91,2688,1.0,296.182,114.204,114.204,True,True,True
+lead2,91,2688,1.0,298.481,137.073,137.073,True,True,True
+observed,182,2688,1.0,227.594,114.204,114.204,True,True,True
+lead2,182,2688,1.0,229.513,137.073,137.073,True,True,True
+observed,365,2688,0.001,114.116,114.204,113.959,True,True,True
+lead2,365,2688,0.001,127.601,137.073,127.501,True,True,True
+observed,730,2688,0.0,104.826,114.204,104.826,True,True,True
+lead2,730,2688,0.0,119.872,137.073,119.872,True,True,True

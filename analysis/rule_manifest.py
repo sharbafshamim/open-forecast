@@ -22,6 +22,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--zero-shot", default="chronos2")
+    parser.add_argument("--zero-shot-dir", default="fm", help="run folders <dir>_h730 and <dir>_h14")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--suffix", default="", help="appended to the file names, e.g. _2025")
     args = parser.parse_args()
@@ -36,7 +37,7 @@ def main() -> None:
                 tag = "" if w == "observed" else f"@{w}"
                 rows.append({"history_days": h, "test_weather": w, "trained_path": path,
                              "trained_model": f"{model}{tag}{mode}",
-                             "zero_shot_path": str(args.root / f"fm_h{14 if h == 14 else 730}"),
+                             "zero_shot_path": str(args.root / f"{args.zero_shot_dir}_h{14 if h == 14 else 730}"),
                              "zero_shot_model": f"{args.zero_shot}{tag}"})
         pd.DataFrame(rows).to_csv(args.out / f"manifest_{family}{args.suffix}.csv", index=False)
         print(f"wrote {args.out / f'manifest_{family}{args.suffix}.csv'}")

@@ -1,0 +1,6 @@
+model,feature_mode,folds,mean_rmse,median_rmse,mean_rank,wins
+timesfm25,weather_time_history_weekly,6,112.05325537577899,101.99482786577703,1.1666666666666667,5
+timesfm25@lead0,weather_time_history_weekly,6,117.35635172744782,109.64465411815264,2.3333333333333335,1
+timesfm25@lead2,weather_time_history_weekly,6,132.0846121783121,111.04453020687723,3.5,0
+timesfm25@lead1,weather_time_history_weekly,6,128.1437559183629,108.82369813045406,4.0,0
+timesfm25@lead3,weather_time_history_weekly,6,131.20199208301997,111.1901455352048,4.0,0

@@ -245,3 +245,8 @@ days, was run to check the loader: 94,481 kW mean RMSE).
   Chronos-2 used. G1, G2 and G4 on GEFCom2012 are therefore not a clean test for Chronos-2 and are reported as
   such; G3 is the generalization test. A system absent from all pretraining corpora (for example an EIA-930
   balancing area with 2026 test windows, after Chronos-2's release) would be the clean test.
+
+**Tag record.** The tag `v6.0-protocol` points to commit d35ea8f, pushed to GitHub at 2026-12-23 15:35 UTC on
+branch `freeze/v6.0-protocol`, before the 2026 file was downloaded. The tag itself was created later the same day
+(as a GitHub pre-release), because the analysis session could not push tags; the commit's push time, not the tag's,
+dates the freeze.

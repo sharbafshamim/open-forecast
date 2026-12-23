@@ -195,3 +195,7 @@ history length and seasonal coverage move together.
   Reported per year (2025 and 2026) and replicated if it holds in both. The comparison with Chronos-2 and with
   the 365- and 730-day cells of the main grid is descriptive.
 * **Status.** Not part of the frozen claims C1-C4; a pre-specified extension, labelled as added after the freeze.
+2. **2026-12-23, compute.** At ~35 min per LSTM window on the 2-CPU workspace the 2026 LSTM grid (6 histories x
+   4 windows x 2 seeds) exceeds a day, so 2026 runs seed 42 only (decided before any 2026 LSTM result was read).
+   C1-C3 are unchanged; the rule "gaps under two seed SDs are not differences" cannot be applied on 2026 and the
+   2025 seed SD is quoted instead.

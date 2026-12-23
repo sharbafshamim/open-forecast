@@ -21,7 +21,7 @@ HISTORIES="730 365 182 91 30 14"
 case "$1" in
 lstm-observed)   # before the forecasts exist: train and save the LSTMs (PROTOCOL, deviation 1)
   for h in $HISTORIES; do
-    $CLI rolling --config configs/isone_holdout2026_lstm.yaml --history-days $h --seeds 42 43 \
+    $CLI rolling --config configs/isone_holdout2026_lstm.yaml --history-days $h --seeds 42 \
       --models lstm --modes weather_time_history --output $OUT/h${h}_train-observed/lstm
   done
   ;;
@@ -47,7 +47,7 @@ load)
         --models hist_gradient_boosting --modes weather_time_history calendar_history \
         --test-weather-variants $VARIANTS --output $OUT/h${h}_train-${arm}/trees
     done
-    $CLI rolling --config configs/isone_holdout2026_lstm.yaml --history-days $h --seeds 42 43 \
+    $CLI rolling --config configs/isone_holdout2026_lstm.yaml --history-days $h --seeds 42 \
       --models lstm --modes weather_time_history \
       --test-weather-variants $VARIANTS --output $OUT/h${h}_train-observed/lstm
   done

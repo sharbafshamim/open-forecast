@@ -31,9 +31,43 @@ from .contracts import Split
 from .experiment import run_experiment
 
 
+TRAIN_DESIGNS = ("recent", "same_season_last_year", "opposite_season_6m", "opposite_season_18m", "spread")
+
+
+def train_blocks(design: str, test_start: pd.Timestamp, validation_days: float, days: float = 90.0,
+                 window_days: int = 28) -> list[tuple[pd.Timestamp, pd.Timestamp]]:
+    """Training-origin periods of a fixed-size design (v6 addendum, H7).
+
+    Every design has ``days`` days of training origins; the features still see
+    the full series, so only which targets are learned from changes.
+
+    * recent: the ``days`` days just before validation;
+    * same_season_last_year: centred on the test window's centre one year earlier;
+    * opposite_season_6m / _18m: centred 182 / 547 days before it (recency controls
+      that bracket the one-year age of the same-season set);
+    * spread: 12 equal blocks evenly spaced over the year before validation.
+    """
+    end = test_start - pd.Timedelta(days=validation_days)
+    centre = test_start + pd.Timedelta(days=window_days / 2)
+    half = pd.Timedelta(days=days / 2)
+    if design == "recent":
+        return [(end - pd.Timedelta(days=days), end)]
+    if design in ("same_season_last_year", "opposite_season_6m", "opposite_season_18m"):
+        back = {"same_season_last_year": 365, "opposite_season_6m": 182, "opposite_season_18m": 547}[design]
+        c = centre - pd.Timedelta(days=back)
+        return [(c - half, c + half)]
+    if design == "spread":
+        year_start = end - pd.Timedelta(days=365)
+        block = pd.Timedelta(days=days / 12)
+        return [(year_start + pd.Timedelta(days=365 * k / 12), year_start + pd.Timedelta(days=365 * k / 12) + block)
+                for k in range(12)]
+    raise ValueError(f"Unknown training design {design!r}; one of {TRAIN_DESIGNS}")
+
+
 def make_fold_builder(test_start: pd.Timestamp, window_days: int, validation_days: float,
                       data_start: pd.Timestamp | None = None, lookback_hours: int = 0,
-                      test_origin_hours: list[int] | None = None):
+                      test_origin_hours: list[int] | None = None,
+                      blocks: list[tuple[pd.Timestamp, pd.Timestamp]] | None = None):
     """Fold with an H-hour embargo; with ``data_start`` (history cap) the first
     training origin is ``data_start + lookback_hours`` so no input reaches
     before the declared history."""
@@ -44,6 +78,11 @@ def make_fold_builder(test_start: pd.Timestamp, window_days: int, validation_day
         train = index[index < validation_start - h]
         if data_start is not None:
             train = train[train >= data_start + pd.Timedelta(hours=lookback_hours)]
+        if blocks is not None:                 # v6 addendum: fixed-size training designs
+            keep = pd.Series(False, index=train)
+            for lo, hi in blocks:
+                keep |= (train >= lo) & (train < hi)
+            train = train[keep.to_numpy()]
         validation = index[(index >= validation_start) & (index < test_start - h)]
         test = index[(index >= test_start) & (index < test_end)]
         if test_origin_hours is not None:      # v6: score only these origin hours (costly models)
@@ -115,10 +154,13 @@ def run_rolling(config: dict, models: list[str], modes: list[str], output: str |
             metrics = pd.read_csv(fold_dir / "metrics.csv")
         else:
             fold_config, validation_days, data_start, lookback = fold_settings(config, start, modes, models)
+            design = rolling.get("train_design")
+            blocks = None if design is None else train_blocks(
+                design, start, validation_days, float(rolling.get("train_design_days", 90)), rolling["window_days"])
             metrics, _ = run_experiment(
                 fold_config, models, modes, fold_dir, epochs_override,
                 split_builder=make_fold_builder(start, rolling["window_days"], validation_days,
-                                                data_start, lookback, rolling.get("test_origin_hours")),
+                                                data_start, lookback, rolling.get("test_origin_hours"), blocks),
                 save_figures=False,
                 data_start=data_start,
             )

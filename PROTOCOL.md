@@ -173,3 +173,25 @@ exploratory. The synthetic-noise arms are not run on 2026.
    its fold folder; the LSTM is trained now with observed test weather and, once the forecasts arrive, the
    same saved models are re-loaded to score lead 2. Training, data, models and claims are unchanged; a check on
    a 2025 window gave identical forecasts from the fresh and the re-loaded model (5,376 of 5,376).
+
+## Addendum A1: seasonal coverage at fixed training size (2026-12-23, after the freeze)
+
+Added after the freeze, before any result of this design on 2025 or 2026 and before any 2026 load result was
+looked at (the 2026 LSTM runs were in progress, unread). It answers the objection that, in the main grid,
+history length and seasonal coverage move together.
+
+* **Design.** Gradient boosting, set B, observed training weather, the six windows of 2025 and of 2026, test
+  weather SMD observed and GFS lead 2. Training origins: exactly 90 days, chosen by `--train-design`
+  (`rolling.train_blocks`); features use the full series, so only which targets are learned from changes:
+  * `recent`: the 90 days before validation (the history-90 cell, without its data cap);
+  * `same_season_last_year`: 90 days centred on the test window's centre one year earlier;
+  * `opposite_season_6m`, `opposite_season_18m`: 90 days centred 182 and 547 days before that centre (recency
+    controls on either side of the one-year age of the same-season set);
+  * `spread`: 12 blocks of 7.5 days evenly spaced over the year before validation.
+* **H7 (coverage, not volume).** Pooled RMSE over windows, zones and origins 09:00/21:00, 7-day block bootstrap:
+  * H7a: `same_season_last_year` < `recent` (CI of the difference below 0);
+  * H7b: `same_season_last_year` < both opposite-season sets (CIs below 0), so the gain is seasonal, not recency;
+  * H7c: `spread` < `recent` (CI below 0).
+  Reported per year (2025 and 2026) and replicated if it holds in both. The comparison with Chronos-2 and with
+  the 365- and 730-day cells of the main grid is descriptive.
+* **Status.** Not part of the frozen claims C1-C4; a pre-specified extension, labelled as added after the freeze.

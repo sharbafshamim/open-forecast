@@ -370,3 +370,20 @@ def test_timesfm_batch_passes_context_plus_horizon_covariates():
     uni = fm._timesfm_batch(Fake(), [short], 24, None, None, batch_size=8)
     assert uni.shape == (1, 24)
     assert "timesfm25" in fm.COVARIATE_MODELS
+
+
+def test_train_blocks_have_equal_size_and_expected_placement():
+    import pandas as pd
+    from open_forecast.rolling import TRAIN_DESIGNS, train_blocks
+
+    T = pd.Timestamp("2025-07-01")
+    for design in TRAIN_DESIGNS:
+        blocks = train_blocks(design, T, 28)
+        total = sum((hi - lo for lo, hi in blocks), pd.Timedelta(0))
+        assert total == pd.Timedelta(days=90), design
+        assert max(hi for _, hi in blocks) <= T - pd.Timedelta(days=28) or design.startswith(("same", "opposite"))
+        assert max(hi for _, hi in blocks) < T - pd.Timedelta(days=28) + pd.Timedelta(days=1)
+    same = train_blocks("same_season_last_year", T, 28)[0]
+    assert same[0].month in (5, 6) and same[1].month in (8, 9) and same[0].year == 2024
+    spread = train_blocks("spread", T, 28)
+    assert len(spread) == 12 and {lo.month for lo, _ in spread} == set(range(1, 13))

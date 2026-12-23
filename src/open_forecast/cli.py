@@ -93,6 +93,8 @@ def main() -> None:
                 item.split("=", 1) for item in args.test_weather_variants)
         if getattr(args, "history_days", None):
             base.setdefault("rolling", {})["history_days"] = args.history_days
+        if getattr(args, "train_design", None):
+            base.setdefault("rolling", {})["train_design"] = args.train_design
         seeds = args.seeds or [None]
         for seed in seeds:
             config = yaml.safe_load(yaml.safe_dump(base))
@@ -123,6 +125,10 @@ def _add_common(sub: argparse.ArgumentParser) -> None:
                           "reported as <model>@<label>")
     sub.add_argument("--history-days", type=float,
                      help="v6 (rolling only): local training history in days before each window")
+    sub.add_argument("--train-design", choices=["recent", "same_season_last_year", "opposite_season_6m",
+                                                "opposite_season_18m", "spread"],
+                     help="v6 addendum (rolling only): 90 days of training origins chosen by season, "
+                          "features on the full series (see rolling.train_blocks)")
 
 
 if __name__ == "__main__":

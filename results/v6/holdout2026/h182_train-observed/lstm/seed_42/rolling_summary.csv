@@ -1,0 +1,3 @@
+model,feature_mode,folds,mean_rmse,median_rmse,mean_rank,wins
+lstm@lead2,weather_time_history,4,218.7987333770188,206.0686994949482,1.25,3
+lstm,weather_time_history,4,212.85295665341835,208.40026930856385,1.75,1

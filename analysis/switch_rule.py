@@ -75,7 +75,8 @@ def training_envelope(observed: pd.DataFrame, test_start: pd.Timestamp, history_
     end = test_start - pd.Timedelta(days=val) - pd.Timedelta(hours=PURGE_HOURS)
     part = observed.loc[(observed.index >= start) & (observed.index < end)]
     months = set(part.index.month)
-    ranges = {z: (part[f"{z}_Dry_Bulb"].min(), part[f"{z}_Dry_Bulb"].max()) for z in ZONES}
+    zones = [c[: -len("_Dry_Bulb")] for c in part.columns if c.endswith("_Dry_Bulb")]
+    ranges = {z: (part[f"{z}_Dry_Bulb"].min(), part[f"{z}_Dry_Bulb"].max()) for z in zones}
     return months, ranges
 
 
@@ -152,8 +153,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("manifest")
     parser.add_argument("--config", required=True)
-    parser.add_argument("--forecast-weather", required=True, help="lead-2 forecast CSV")
-    parser.add_argument("--smd", nargs="+", required=True, help="SMD files for the observed training weather")
+    parser.add_argument("--forecast-weather", help="lead-2 forecast CSV (ts, <zone>_Dry_Bulb)")
+    parser.add_argument("--smd", nargs="+", help="ISO-NE SMD files for the observed training weather")
+    parser.add_argument("--weather-csv", help="other systems: one observed weather table (DateTime or ts, "
+                        "<zone>_Dry_Bulb) used for both the training range and the target hour, "
+                        "for systems with no archived forecasts (GEFCom2012)")
     parser.add_argument("--min-best", type=int, default=10)
     parser.add_argument("--out", required=True)
     parser.add_argument("--dump", help="folder for per-forecast choices and coverage scores")
@@ -165,8 +169,16 @@ def main() -> None:
     rolling = config["rolling"]
     test_starts = [pd.Timestamp(s) for s in rolling["test_starts"]]
     horizon = int(config["forecast"]["horizon_hours"])
-    observed, _ = load_isone_smd(args.smd, ZONES)
-    forecast = pd.read_csv(args.forecast_weather, parse_dates=["ts"]).set_index("ts")
+    if args.weather_csv:
+        table = pd.read_csv(args.weather_csv)
+        time_col = "ts" if "ts" in table.columns else "DateTime"
+        table.index = pd.to_datetime(table.pop(time_col), format="mixed")
+        table.columns = [c.replace("_Temp", "_Dry_Bulb") for c in table.columns]
+        observed = forecast = table
+    else:
+        observed, _ = load_isone_smd(args.smd, ZONES)
+    if not args.weather_csv:
+        forecast = pd.read_csv(args.forecast_weather, parse_dates=["ts"]).set_index("ts")
 
     rows = []
     for cell in pd.read_csv(args.manifest).itertuples():

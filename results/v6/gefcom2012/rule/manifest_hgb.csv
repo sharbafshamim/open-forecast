@@ -1,0 +1,7 @@
+history_days,test_weather,trained_path,trained_model,zero_shot_path,zero_shot_model
+14,observed,results/v6/gefcom2012/h14_train-observed/trees,hist_gradient_boosting:weather_time_history,results/v6/gefcom2012/fm_h14,chronos2
+30,observed,results/v6/gefcom2012/h30_train-observed/trees,hist_gradient_boosting:weather_time_history,results/v6/gefcom2012/fm_h730,chronos2
+91,observed,results/v6/gefcom2012/h91_train-observed/trees,hist_gradient_boosting:weather_time_history,results/v6/gefcom2012/fm_h730,chronos2
+182,observed,results/v6/gefcom2012/h182_train-observed/trees,hist_gradient_boosting:weather_time_history,results/v6/gefcom2012/fm_h730,chronos2
+365,observed,results/v6/gefcom2012/h365_train-observed/trees,hist_gradient_boosting:weather_time_history,results/v6/gefcom2012/fm_h730,chronos2
+730,observed,results/v6/gefcom2012/h730_train-observed/trees,hist_gradient_boosting:weather_time_history,results/v6/gefcom2012/fm_h730,chronos2

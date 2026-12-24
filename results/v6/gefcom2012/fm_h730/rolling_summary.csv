@@ -1,0 +1,3 @@
+model,feature_mode,folds,mean_rmse,median_rmse,mean_rank,wins
+chronos2,weather_time_history_weekly,9,96933.41460532481,90732.05231660348,1.1111111111111112,8
+timesfm25,weather_time_history_weekly,9,113674.15699765139,110457.3291368281,1.8888888888888888,1

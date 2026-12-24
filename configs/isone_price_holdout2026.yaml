@@ -15,7 +15,7 @@ dataset:
   - data/raw/isone/2025_smd_hourly.xlsx
   - data/raw/isone/2026_smd_hourly.xlsx
   weather_forecast:
-    csv: data/raw/isone/weather_forecasts_system_previous_day2.csv
+    csv: data/raw/isone/holdout2026/weather_forecasts_system_previous_day2.csv
     scope: test
 models:
   et:

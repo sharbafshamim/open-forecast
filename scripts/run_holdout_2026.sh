@@ -35,8 +35,17 @@ data)
     https://www.iso-ne.com/static-assets/documents/100032/2026_smd_hourly.xlsx
   sha256sum $WX/2026_smd_hourly.xlsx
   python analysis/holdout_months.py $WX/2026_smd_hourly.xlsx --out $OUT/months.json
-  python scripts/fetch_weather_forecasts.py --lead 2 --start 2023-01-01 --end 2026-12-01 \
-    --system-weights-from $WX/2023_smd_hourly.xlsx $WX/2024_smd_hourly.xlsx --out $HX
+  # 2026 only (the 2023-2025 lead-2 archive is already in $WX), then spliced after it;
+  # the overlapping December 2025 matched the archive exactly (749 hours, max difference 0.0)
+  python scripts/fetch_weather_forecasts.py --lead 2 --start 2025-12-01 --end 2026-12-01 \
+    --system-weights-from $WX/2023_smd_hourly.xlsx $WX/2024_smd_hourly.xlsx --out /tmp/wx26
+  python - <<'PY'
+import pandas as pd
+for name in ["weather_forecasts_previous_day2.csv", "weather_forecasts_system_previous_day2.csv"]:
+    old = pd.read_csv(f"data/raw/isone/{name}", parse_dates=["ts"])
+    new = pd.read_csv(f"/tmp/wx26/{name}", parse_dates=["ts"])
+    pd.concat([old[old.ts < new.ts.min()], new]).sort_values("ts").to_csv(f"data/raw/isone/holdout2026/{name}", index=False)
+PY
   ;;
 load)
   for h in $HISTORIES; do

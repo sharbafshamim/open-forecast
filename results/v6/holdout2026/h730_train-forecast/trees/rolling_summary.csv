@@ -1,0 +1,5 @@
+model,feature_mode,folds,mean_rmse,median_rmse,mean_rank,wins
+hist_gradient_boosting,weather_time_history,6,113.53580877898399,113.53215495142717,1.5,3
+hist_gradient_boosting@lead2,weather_time_history,6,115.92221173519458,113.00829716981768,1.5,3
+hist_gradient_boosting,calendar_history,6,181.4262168836184,174.5659066801333,3.5,0
+hist_gradient_boosting@lead2,calendar_history,6,181.4262168836184,174.5659066801333,3.5,0
